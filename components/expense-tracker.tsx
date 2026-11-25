@@ -326,9 +326,35 @@ export function ExpenseTracker() {
 
     if (exportFormat === 'png') {
       const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]!)
-      const height = 250 + expenses.length * 34
-      const rows = expenses.map((expense, index) => `<text x="40" y="${220 + index * 34}" font-size="15" fill="#344238">${escapeXml(dayLabel(expense.expense_date))} · ${escapeXml(expense.title)} · ${escapeXml(expense.payment_mode)}</text><text x="760" y="${220 + index * 34}" text-anchor="end" font-size="15" fill="#344238">${escapeXml(rupees(Number(expense.amount)))}</text>`).join('')
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}"><rect width="800" height="100%" rx="24" fill="#f3f7f2"/><rect width="800" height="150" rx="24" fill="#19372d"/><text x="40" y="58" font-size="24" font-family="Arial,sans-serif" font-weight="700" fill="white">MONTHLY EXPENSE REPORT</text><text x="40" y="100" font-size="18" font-family="Arial,sans-serif" fill="#d7e5d9">${escapeXml(monthLabel(month))} · ${expenses.length} transactions</text><text x="40" y="185" font-size="15" font-family="Arial,sans-serif" font-weight="700" fill="#285b43">EXPENSES</text>${rows}<text x="40" y="${height - 72}" font-size="15" font-family="Arial,sans-serif" fill="#536157">Cash ${escapeXml(rupees(totals.cash))} · Online ${escapeXml(rupees(totals.online))}</text><text x="40" y="${height - 35}" font-size="20" font-family="Arial,sans-serif" font-weight="700" fill="#19372d">Grand total: ${escapeXml(rupees(grandTotal))}</text></svg>`
+      const measureCanvas = document.createElement('canvas')
+      const measureContext = measureCanvas.getContext('2d')
+      if (!measureContext) { setNotice('The report image could not be generated. Please try again.'); return }
+      measureContext.font = '15px Arial'
+      const wrapText = (text: string, maxWidth: number) => {
+        const lines: string[] = []
+        let line = ''
+        for (const word of text.split(/\s+/)) {
+          const candidate = line ? `${line} ${word}` : word
+          if (line && measureContext.measureText(candidate).width > maxWidth) { lines.push(line); line = word }
+          else line = candidate
+        }
+        if (line) lines.push(line)
+        return lines.length ? lines : ['']
+      }
+      const tableTop = 220
+      const headerHeight = 40
+      let rowTop = tableTop + headerHeight
+      const rows = expenses.map((expense, index) => {
+        const descriptionLines = wrapText(expense.title, 270)
+        const rowHeight = Math.max(44, descriptionLines.length * 21 + 18)
+        const description = descriptionLines.map((line, lineIndex) => `<tspan x="238" dy="${lineIndex === 0 ? 0 : 21}">${escapeXml(line)}</tspan>`).join('')
+        const row = `<rect x="40" y="${rowTop}" width="720" height="${rowHeight}" fill="${index % 2 ? '#ffffff' : '#f5f8f5'}"/><text x="55" y="${rowTop + 27}" font-size="14" fill="#344238">${escapeXml(dayLabel(expense.expense_date))}</text><text x="238" y="${rowTop + 22}" font-size="15" fill="#344238">${description}</text><text x="555" y="${rowTop + 27}" font-size="14" fill="#344238">${escapeXml(expense.payment_mode)}</text><text x="745" y="${rowTop + 27}" text-anchor="end" font-size="14" fill="#344238">${escapeXml(rupees(Number(expense.amount)))}</text>`
+        rowTop += rowHeight
+        return row
+      }).join('')
+      const totalsTop = Math.max(rowTop + 30, tableTop + 180)
+      const height = Math.max(1123, totalsTop + 125)
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}"><rect width="800" height="${height}" fill="#ffffff"/><rect width="800" height="181" fill="#19372d"/><text x="57" y="80" font-size="25" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">MONTHLY EXPENSE REPORT</text><text x="57" y="121" font-size="16" font-family="Arial,sans-serif" fill="#ffffff">${escapeXml(monthLabel(month))}</text><text x="57" y="151" font-size="14" font-family="Arial,sans-serif" fill="#ffffff">${expenses.length} ${expenses.length === 1 ? 'transaction' : 'transactions'}</text><rect x="40" y="${tableTop}" width="720" height="${headerHeight}" fill="#235b45"/><text x="55" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">DATE</text><text x="238" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">DESCRIPTION</text><text x="555" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">MODE</text><text x="745" y="${tableTop + 26}" text-anchor="end" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">AMOUNT</text>${rows}<line x1="57" y1="${totalsTop}" x2="743" y2="${totalsTop}" stroke="#dee5df"/><text x="57" y="${totalsTop + 30}" font-size="14" font-family="Arial,sans-serif" fill="#465249">Cash total</text><text x="743" y="${totalsTop + 30}" text-anchor="end" font-size="14" font-family="Arial,sans-serif" fill="#465249">${escapeXml(rupees(totals.cash))}</text><text x="57" y="${totalsTop + 58}" font-size="14" font-family="Arial,sans-serif" fill="#465249">Online total</text><text x="743" y="${totalsTop + 58}" text-anchor="end" font-size="14" font-family="Arial,sans-serif" fill="#465249">${escapeXml(rupees(totals.online))}</text><text x="57" y="${totalsTop + 94}" font-size="17" font-family="Arial,sans-serif" font-weight="700" fill="#19372d">Grand total</text><text x="743" y="${totalsTop + 94}" text-anchor="end" font-size="17" font-family="Arial,sans-serif" fill="#19372d">${escapeXml(rupees(grandTotal))}</text></svg>`
       const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
       try {
         const image = new Image()
