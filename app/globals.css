@@ -166,6 +166,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .auth-form label { display: grid; gap: 7px; color: #4b5a4f; font-size: 11px; font-weight: 650; }
 .auth-form input { height: 43px; padding: 0 12px; border: 1px solid #e4e9e2; border-radius: 9px; outline: none; color: #29362e; font-size: 12px; }
 .auth-form input:focus { border-color: #89ab90; box-shadow: 0 0 0 3px #e7f0e8; }
+.password-field { position: relative; display: block; }
+.password-field input { width: 100%; padding-right: 42px; }
+.password-visibility { position: absolute; top: 50%; right: 8px; display: grid; width: 30px; height: 30px; place-items: center; padding: 0; transform: translateY(-50%); border: 0; border-radius: 6px; background: transparent; color: #77837a; cursor: pointer; }
+.password-visibility:hover { background: #f1f5f1; color: #345b40; }
+.password-visibility:focus-visible { outline: 2px solid #6c9975; outline-offset: 1px; }
 .full-button { min-height: 43px; margin-top: 4px; }
 .auth-switch { margin: 19px 0 0; color: #7e8980; text-align: center; font-size: 11px; }
 .auth-switch button { padding: 0; border: 0; background: transparent; color: #34714b; font-weight: 700; }
