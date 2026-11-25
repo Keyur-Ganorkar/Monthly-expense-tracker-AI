@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { ExpenseTrendChart } from '@/components/expense-trend-chart'
 import type { User } from '@supabase/supabase-js'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -81,6 +82,8 @@ export function ExpenseTracker() {
     let active = true
     client.auth.getSession().then(({ data }) => {
       if (active) { setUser(data.session?.user ?? null); setAuthReady(true) }
+    }).catch(() => {
+      if (active) { setUser(null); setAuthReady(true) }
     })
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null))
     const onPop = () => setMonth(parseMonth(new URLSearchParams(window.location.search).get('month') ?? ''))
@@ -155,22 +158,34 @@ export function ExpenseTracker() {
     setAuthMessage('')
     setAuthMessageSuccess(false)
 
-    if (authMode === 'forgot') {
-      const redirectTo = new URL(process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback`)
-      redirectTo.searchParams.set('next', '/reset-password')
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo.toString() })
-      setAuthMessage(error ? 'We couldn’t process that request right now. Please try again.' : 'If an account exists for this email, you’ll receive a password reset link.')
-      setAuthMessageSuccess(!error)
-      setAuthBusy(false)
-      return
-    }
+    try {
+      if (authMode === 'forgot') {
+        const redirectTo = new URL(process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback`)
+        redirectTo.searchParams.set('next', '/reset-password')
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo.toString() })
+        setAuthMessage(error ? 'We couldn’t process that request right now. Please try again.' : 'If an account exists for this email, you’ll receive a password reset link.')
+        setAuthMessageSuccess(!error)
+        return
+      }
 
-    const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback` } })
-      : await supabase.auth.signInWithPassword({ email, password })
-    if (result.error) setAuthMessage(result.error.message.toLowerCase().includes('invalid login') ? 'Email or password is incorrect.' : result.error.message)
-    else if (authMode === 'signup' && !result.data.session) setAuthMessage('Check your inbox to confirm your email, then sign in.')
-    setAuthBusy(false)
+      const result = authMode === 'signup'
+        ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback` } })
+        : await supabase.auth.signInWithPassword({ email, password })
+      if (result.error) {
+        const message = result.error.message.toLowerCase()
+        if (message.includes('invalid login')) setAuthMessage('Email or password is incorrect.')
+        else if (message.includes('email not confirmed')) setAuthMessage('Please confirm your email using the link we sent, then sign in.')
+        else if (message.includes('weak password')) setAuthMessage('Choose a stronger password and try again.')
+        else if (message.includes('rate limit') || message.includes('too many requests')) setAuthMessage('Too many attempts. Please wait a little and try again.')
+        else setAuthMessage('We couldn’t complete sign-in. Please try again.')
+      } else if (authMode === 'signup' && !result.data.session) {
+        setAuthMessage('Check your inbox to confirm your email, then sign in.')
+      }
+    } catch {
+      setAuthMessage('We couldn’t complete sign-in. Check your connection and try again.')
+    } finally {
+      setAuthBusy(false)
+    }
   }
 
   const signInWithGoogle = async () => {
@@ -178,12 +193,19 @@ export function ExpenseTracker() {
     setAuthBusy(true)
     setAuthMessage('')
     setAuthMessageSuccess(false)
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback` },
-    })
-    if (error) {
-      setAuthMessage('Google sign-in could not start. Please try email and password instead.')
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback` },
+      })
+      if (error) {
+        setAuthMessage(error.message.toLowerCase().includes('provider is not enabled')
+          ? 'Google sign-in is not enabled for this project yet. Use email and password, or finish Google OAuth setup.'
+          : 'Google sign-in could not start. Please try email and password instead.')
+      }
+    } catch {
+      setAuthMessage('Google sign-in could not start. Please check your connection and try email and password instead.')
+    } finally {
       setAuthBusy(false)
     }
   }
@@ -349,6 +371,8 @@ export function ExpenseTracker() {
     <section className="welcome-row" id="top"><div><p className="eyebrow">{demoMode ? 'INTERACTIVE SAMPLE' : 'YOUR MONTHLY OVERVIEW'}</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">{demoMode ? 'Try adding and editing expenses. Demo changes are not saved.' : 'Every little expense, thoughtfully accounted for.'}</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
 
     <section className="form-card"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'A quick note keeps your budget on track'}</p></div></div>{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>
+
+    <ExpenseTrendChart expenses={expenses} month={month} />
 
     <section className="list-section"><div className="list-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Expenses <span className="count-pill">{expenses.length}</span></h2></div><p className="sort-note"><ArrowDownToLine size={14} /> Newest first</p></div><div className="expense-list">{loading ? <div className="skeleton-list" aria-label="Loading expenses"><div /><div /><div /></div> : expenses.length === 0 ? <div className="empty-state"><span className="empty-icon"><Sparkles size={22} /></span><h3>A fresh month, a clean slate</h3><p>No expenses here yet. Add your first one above and your monthly picture will start to take shape.</p></div> : expenses.map(expense => <article className="expense-row" key={expense.id}><div className="date-tile"><span>{new Intl.DateTimeFormat('en-IN', { day: '2-digit' }).format(new Date(`${expense.expense_date}T00:00:00`))}</span><small>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(new Date(`${expense.expense_date}T00:00:00`))}</small></div><div className="expense-description"><h3>{expense.title}</h3><div className="expense-meta"><span>{dayLabel(expense.expense_date)}</span><span className={`payment-badge ${expense.payment_mode === 'Cash' ? 'cash-badge' : 'online-badge'}`}><span />{expense.payment_mode}</span></div></div><strong className="expense-amount">{rupees(Number(expense.amount))}</strong><div className="row-actions"><button className="icon-button" onClick={() => editExpense(expense)} aria-label={`Edit ${expense.title}`}><Edit2 size={16} /></button><button className="icon-button delete-button" onClick={() => void deleteExpense(expense)} aria-label={`Delete ${expense.title}`}><Trash2 size={16} /></button></div></article>)}</div></section>
 
