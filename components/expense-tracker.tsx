@@ -72,6 +72,7 @@ export function ExpenseTracker() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
+  const [exportFormat, setExportFormat] = useState<'pdf' | 'png' | 'csv' | 'json'>('pdf')
   const [formError, setFormError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<ExpenseDraft>(() => freshDraftForMonth(month))
@@ -301,6 +302,64 @@ export function ExpenseTracker() {
   }
 
   const downloadBill = async () => {
+    const filename = `monthly-expense-report-${monthKey(month)}`
+    const downloadText = (content: string, type: string, extension: string) => {
+      const url = URL.createObjectURL(new Blob([content], { type }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${filename}.${extension}`
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+
+    if (exportFormat === 'csv') {
+      const csvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`
+      const rows = [['Date', 'Description', 'Payment mode', 'Amount'], ...expenses.map(expense => [dayLabel(expense.expense_date), expense.title, expense.payment_mode, String(Number(expense.amount))])]
+      downloadText(rows.map(row => row.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8', 'csv')
+      return
+    }
+
+    if (exportFormat === 'json') {
+      downloadText(JSON.stringify({ month: monthKey(month), totals: { cash: totals.cash, online: totals.online, grandTotal }, expenses }, null, 2), 'application/json;charset=utf-8', 'json')
+      return
+    }
+
+    if (exportFormat === 'png') {
+      const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]!)
+      const height = 250 + expenses.length * 34
+      const rows = expenses.map((expense, index) => `<text x="40" y="${220 + index * 34}" font-size="15" fill="#344238">${escapeXml(dayLabel(expense.expense_date))} · ${escapeXml(expense.title)} · ${escapeXml(expense.payment_mode)}</text><text x="760" y="${220 + index * 34}" text-anchor="end" font-size="15" fill="#344238">${escapeXml(rupees(Number(expense.amount)))}</text>`).join('')
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}"><rect width="800" height="100%" rx="24" fill="#f3f7f2"/><rect width="800" height="150" rx="24" fill="#19372d"/><text x="40" y="58" font-size="24" font-family="Arial,sans-serif" font-weight="700" fill="white">MONTHLY EXPENSE REPORT</text><text x="40" y="100" font-size="18" font-family="Arial,sans-serif" fill="#d7e5d9">${escapeXml(monthLabel(month))} · ${expenses.length} transactions</text><text x="40" y="185" font-size="15" font-family="Arial,sans-serif" font-weight="700" fill="#285b43">EXPENSES</text>${rows}<text x="40" y="${height - 72}" font-size="15" font-family="Arial,sans-serif" fill="#536157">Cash ${escapeXml(rupees(totals.cash))} · Online ${escapeXml(rupees(totals.online))}</text><text x="40" y="${height - 35}" font-size="20" font-family="Arial,sans-serif" font-weight="700" fill="#19372d">Grand total: ${escapeXml(rupees(grandTotal))}</text></svg>`
+      const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+      try {
+        const image = new Image()
+        image.crossOrigin = 'anonymous'
+        image.src = svgUrl
+        await new Promise<void>((resolve, reject) => {
+          image.onload = () => resolve()
+          image.onerror = () => reject(new Error('Could not render report image'))
+        })
+        const canvas = document.createElement('canvas')
+        canvas.width = 1600
+        canvas.height = Math.round(1600 * height / 800)
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Could not create report image')
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+        if (!png) throw new Error('Could not encode report image')
+        const pngUrl = URL.createObjectURL(png)
+        const anchor = document.createElement('a')
+        anchor.href = pngUrl
+        anchor.download = `${filename}.png`
+        anchor.click()
+        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000)
+      } catch {
+        setNotice('The report image could not be generated. Please try again.')
+      } finally {
+        URL.revokeObjectURL(svgUrl)
+      }
+      return
+    }
+
     const doc = new jsPDF({ unit: 'mm', format: 'a4' })
     let currencyFontLoaded = false
     try {
@@ -376,7 +435,7 @@ export function ExpenseTracker() {
 
     <section className="list-section"><div className="list-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Expenses <span className="count-pill">{expenses.length}</span></h2></div><p className="sort-note"><ArrowDownToLine size={14} /> Newest first</p></div><div className="expense-list">{loading ? <div className="skeleton-list" aria-label="Loading expenses"><div /><div /><div /></div> : expenses.length === 0 ? <div className="empty-state"><span className="empty-icon"><Sparkles size={22} /></span><h3>A fresh month, a clean slate</h3><p>No expenses here yet. Add your first one above and your monthly picture will start to take shape.</p></div> : expenses.map(expense => <article className="expense-row" key={expense.id}><div className="date-tile"><span>{new Intl.DateTimeFormat('en-IN', { day: '2-digit' }).format(new Date(`${expense.expense_date}T00:00:00`))}</span><small>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(new Date(`${expense.expense_date}T00:00:00`))}</small></div><div className="expense-description"><h3>{expense.title}</h3><div className="expense-meta"><span>{dayLabel(expense.expense_date)}</span><span className={`payment-badge ${expense.payment_mode === 'Cash' ? 'cash-badge' : 'online-badge'}`}><span />{expense.payment_mode}</span></div></div><strong className="expense-amount">{rupees(Number(expense.amount))}</strong><div className="row-actions"><button className="icon-button" onClick={() => editExpense(expense)} aria-label={`Edit ${expense.title}`}><Edit2 size={16} /></button><button className="icon-button delete-button" onClick={() => void deleteExpense(expense)} aria-label={`Delete ${expense.title}`}><Trash2 size={16} /></button></div></article>)}</div></section>
 
-    <section className="summary-card"><div className="summary-top"><div><p className="eyebrow">A LITTLE PERSPECTIVE</p><h2>Your month, summed up.</h2><p className="summary-month">{monthLabel(month)} · {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}</p></div><span className="summary-symbol"><CircleDollarSign size={26} /></span></div><div className="metrics-grid"><div className="metric-box cash-metric"><span className="metric-label"><span className="metric-dot" />Cash spent</span><strong>{rupees(totals.cash)}</strong><small>Paid in person</small></div><div className="metric-box online-metric"><span className="metric-label"><span className="metric-dot" />Online spent</span><strong>{rupees(totals.online)}</strong><small>Card, UPI & transfers</small></div><div className="metric-box total-metric"><span className="metric-label">Grand total</span><strong>{rupees(grandTotal)}</strong><small>{monthLabel(month)}</small></div></div><button className="download-button" onClick={downloadBill} disabled={loading}><ArrowDownToLine size={17} /> Download Monthly Bill (PDF)</button></section>
+    <section className="summary-card"><div className="summary-top"><div><p className="eyebrow">A LITTLE PERSPECTIVE</p><h2>Your month, summed up.</h2><p className="summary-month">{monthLabel(month)} · {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}</p></div><span className="summary-symbol"><CircleDollarSign size={26} /></span></div><div className="metrics-grid"><div className="metric-box cash-metric"><span className="metric-label"><span className="metric-dot" />Cash spent</span><strong>{rupees(totals.cash)}</strong><small>Paid in person</small></div><div className="metric-box online-metric"><span className="metric-label"><span className="metric-dot" />Online spent</span><strong>{rupees(totals.online)}</strong><small>Card, UPI & transfers</small></div><div className="metric-box total-metric"><span className="metric-label">Grand total</span><strong>{rupees(grandTotal)}</strong><small>{monthLabel(month)}</small></div></div><div className="export-controls"><label className="export-format-label" htmlFor="export-format">Format<select id="export-format" value={exportFormat} onChange={event => setExportFormat(event.target.value as typeof exportFormat)}><option value="pdf">PDF document</option><option value="png">Image (PNG)</option><option value="csv">Spreadsheet (CSV)</option><option value="json">Data (JSON)</option></select></label><button className="download-button" onClick={() => void downloadBill()} disabled={loading}><ArrowDownToLine size={17} /> Download <span>{exportFormat.toUpperCase()}</span></button></div></section>
 
     <footer className="page-footer"><span>Made for mindful money moments.</span><span><span className="footer-dot" />{demoMode ? 'Demo data only' : 'Synced securely'}</span></footer>
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}

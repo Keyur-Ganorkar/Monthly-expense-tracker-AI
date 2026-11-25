@@ -183,9 +183,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .total-metric { border-color: #285b43; background: #285b43; }
 .total-metric .metric-label, .total-metric small { color: #cfdfd2; }
 .total-metric strong { color: #fff; }
-.download-button { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 9px; width: 100%; border: 1px solid #cbd8cc; border-radius: 9px; background: #f9fbf8; color: #3d5e46; font-size: 12px; font-weight: 650; }
+.export-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 10px; }
+.export-format-label { display: flex; min-width: 0; flex-direction: column; gap: 5px; color: #647267; font-size: 10px; font-weight: 650; }
+.export-format-label select { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid #cbd8cc; border-radius: 9px; background: #f9fbf8; color: #3d5e46; font: inherit; font-size: 11px; }
+.download-button { display: flex; min-height: 40px; align-items: center; align-self: end; justify-content: center; gap: 8px; width: 100%; border: 1px solid #cbd8cc; border-radius: 9px; background: #f9fbf8; color: #3d5e46; font-size: 12px; font-weight: 650; }
 .download-button:hover:not(:disabled) { border-color: #9eb6a2; background: #fff; }
 .download-button span { padding: 3px 5px; border-radius: 4px; background: #e5eee5; color: #5f7664; font-size: 8px; letter-spacing: .5px; }
+@media (max-width: 360px) { .export-controls { grid-template-columns: 1fr; } .download-button { min-height: 42px; } }
 .page-footer { display: flex; justify-content: space-between; padding: 0 2px 25px; color: #9aa29a; font-size: 10px; }
 .page-footer > span:last-child { display: flex; align-items: center; gap: 6px; }
 .footer-dot { width: 6px; height: 6px; border-radius: 50%; background: #5eaa74; }
