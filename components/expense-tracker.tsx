@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { ExpenseTrendChart } from '@/components/expense-trend-chart'
+import { ExpenseAnnualSummary } from '@/components/expense-annual-summary'
+import { ExpenseFeaturePanels, type BudgetRecord, type CategoryRecord, type HouseholdInviteRecord, type HouseholdMemberRecord, type HouseholdRecord, type HouseholdRole, type RecurringRecord } from '@/components/expense-feature-panels'
 import type { User } from '@supabase/supabase-js'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown,
-  CircleDollarSign, Copy, CreditCard, Edit2, Eye, EyeOff, LogOut, Plus, ReceiptText,
-  Sparkles, Trash2, UserRound, Wallet, X,
+  CircleDollarSign, Copy, CreditCard, Edit2, Eye, EyeOff, ExternalLink, FileText, LogOut, Plus, ReceiptText,
+  Search, Sparkles, Trash2, UserRound, Wallet, X,
 } from 'lucide-react'
 
 type Expense = {
@@ -20,10 +22,18 @@ type Expense = {
   amount: number
   payment_mode: 'Cash' | 'Online'
   user_id: string
+  household_id: string
+  category_id: string | null
+  recurring_schedule_id: string | null
+  recurring_occurrence_date: string | null
+  receipt_path: string | null
+  receipt_file_name: string | null
+  receipt_content_type: string | null
+  receipt_size: number | null
 }
 
-type ExpenseDraft = { expense_date: string; title: string; amount: string; payment_mode: 'Cash' | 'Online' }
-const freshDraft = (): ExpenseDraft => ({ expense_date: new Date().toLocaleDateString('en-CA'), title: '', amount: '', payment_mode: 'Online' })
+type ExpenseDraft = { expense_date: string; title: string; amount: string; payment_mode: 'Cash' | 'Online'; category_id: string }
+const freshDraft = (): ExpenseDraft => ({ expense_date: new Date().toLocaleDateString('en-CA'), title: '', amount: '', payment_mode: 'Online', category_id: '' })
 const freshDraftForMonth = (date: Date): ExpenseDraft => {
   const draft = freshDraft()
   return { ...draft, expense_date: monthKey(date) === monthKey(new Date()) ? draft.expense_date : `${monthKey(date)}-01` }
@@ -32,11 +42,16 @@ const sampleExpensesForMonth = (date: Date): Expense[] => {
   const key = monthKey(date)
   const createdAt = new Date(`${key}-20T12:00:00`).toISOString()
   return [
-    { id: 'demo-groceries', created_at: createdAt, expense_date: `${key}-20`, title: 'Weekly groceries', amount: 1840, payment_mode: 'Online', user_id: 'demo' },
-    { id: 'demo-transit', created_at: createdAt, expense_date: `${key}-14`, title: 'Metro card top-up', amount: 300, payment_mode: 'Cash', user_id: 'demo' },
-    { id: 'demo-coffee', created_at: createdAt, expense_date: `${key}-08`, title: 'Coffee with friends', amount: 420, payment_mode: 'Online', user_id: 'demo' },
+    { id: 'demo-groceries', created_at: createdAt, expense_date: `${key}-20`, title: 'Weekly groceries', amount: 1840, payment_mode: 'Online', user_id: 'demo', household_id: 'demo', category_id: 'demo-food', recurring_schedule_id: null, recurring_occurrence_date: null, receipt_path: null, receipt_file_name: null, receipt_content_type: null, receipt_size: null },
+    { id: 'demo-transit', created_at: createdAt, expense_date: `${key}-14`, title: 'Metro card top-up', amount: 300, payment_mode: 'Cash', user_id: 'demo', household_id: 'demo', category_id: 'demo-transport', recurring_schedule_id: null, recurring_occurrence_date: null, receipt_path: null, receipt_file_name: null, receipt_content_type: null, receipt_size: null },
+    { id: 'demo-coffee', created_at: createdAt, expense_date: `${key}-08`, title: 'Coffee with friends', amount: 420, payment_mode: 'Online', user_id: 'demo', household_id: 'demo', category_id: 'demo-food', recurring_schedule_id: null, recurring_occurrence_date: null, receipt_path: null, receipt_file_name: null, receipt_content_type: null, receipt_size: null },
   ]
 }
+const demoCategories: CategoryRecord[] = [
+  { id: 'demo-food', household_id: 'demo', name: 'Food', color: '#b27b48', archived: false },
+  { id: 'demo-transport', household_id: 'demo', name: 'Transport', color: '#4c7f9c', archived: false },
+  { id: 'demo-shopping', household_id: 'demo', name: 'Shopping', color: '#c18b4b', archived: false },
+]
 const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 const parseMonth = (value: string) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return new Date()
@@ -46,6 +61,14 @@ const parseMonth = (value: string) => {
 const rupees = (amount: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount)
 const monthLabel = (date: Date) => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(date)
 const dayLabel = (value: string) => new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00`))
+type ViewScope = 'month' | 'year' | 'all' | 'custom'
+const defaultRangeStart = (date: Date) => `${date.getFullYear()}-01-01`
+const defaultRangeEnd = (date: Date) => `${date.getFullYear()}-12-31`
+const authRedirectUrl = (next: string) => {
+  const url = new URL(process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback`)
+  url.searchParams.set('next', next)
+  return url.toString()
+}
 
 export function ExpenseTracker() {
   const [supabase, setSupabase] = useState<ReturnType<typeof createClient> | null>(null)
@@ -60,6 +83,12 @@ export function ExpenseTracker() {
   const [authMessage, setAuthMessage] = useState('')
   const [authMessageSuccess, setAuthMessageSuccess] = useState(false)
   const [month, setMonth] = useState(() => parseMonth(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('month') ?? ''))
+  const [viewScope, setViewScope] = useState<ViewScope>(() => typeof window === 'undefined' ? 'month' : (new URLSearchParams(window.location.search).get('scope') as ViewScope) || 'month')
+  const [rangeStart, setRangeStart] = useState(() => defaultRangeStart(new Date()))
+  const [rangeEnd, setRangeEnd] = useState(() => defaultRangeEnd(new Date()))
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterCategory, setFilterCategory] = useState('')
+  const [filterPayment, setFilterPayment] = useState('')
   const [calendarYear, setCalendarYear] = useState(() => month.getFullYear())
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -68,7 +97,19 @@ export function ExpenseTracker() {
   const [profileSaving, setProfileSaving] = useState(false)
   const monthPickerRef = useRef<HTMLDivElement>(null)
   const profileRef = useRef<HTMLDivElement>(null)
+  const inviteProcessedRef = useRef(false)
+  const [households, setHouseholds] = useState<HouseholdRecord[]>([])
+  const [householdRoles, setHouseholdRoles] = useState<Record<string, HouseholdRole>>({})
+  const [householdId, setHouseholdId] = useState<string | null>(() => typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('workspace'))
+  const [householdReady, setHouseholdReady] = useState(false)
+  const [categories, setCategories] = useState<CategoryRecord[]>([])
+  const [budgets, setBudgets] = useState<BudgetRecord[]>([])
+  const [recurring, setRecurring] = useState<RecurringRecord[]>([])
+  const [members, setMembers] = useState<HouseholdMemberRecord[]>([])
+  const [invites, setInvites] = useState<HouseholdInviteRecord[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
+  const [previousYearTotal, setPreviousYearTotal] = useState(0)
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
@@ -76,6 +117,9 @@ export function ExpenseTracker() {
   const [formError, setFormError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<ExpenseDraft>(() => freshDraftForMonth(month))
+  const household = useMemo(() => households.find(item => item.id === householdId) ?? null, [households, householdId])
+  const currentRole = householdId ? householdRoles[householdId] ?? null : null
+  const hasPendingInvite = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('invite')
 
   useEffect(() => {
     const client = createClient()
@@ -87,7 +131,13 @@ export function ExpenseTracker() {
       if (active) { setUser(null); setAuthReady(true) }
     })
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null))
-    const onPop = () => setMonth(parseMonth(new URLSearchParams(window.location.search).get('month') ?? ''))
+    const onPop = () => {
+      const params = new URLSearchParams(window.location.search)
+      setMonth(parseMonth(params.get('month') ?? ''))
+      const scope = params.get('scope')
+      if (scope === 'month' || scope === 'year' || scope === 'all' || scope === 'custom') setViewScope(scope)
+      setHouseholdId(params.get('workspace'))
+    }
     window.addEventListener('popstate', onPop)
     return () => { active = false; listener.subscription.unsubscribe(); window.removeEventListener('popstate', onPop) }
   }, [])
@@ -95,8 +145,11 @@ export function ExpenseTracker() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     params.set('month', monthKey(month))
+    params.set('scope', viewScope)
+    if (householdId) params.set('workspace', householdId)
+    else params.delete('workspace')
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`)
-  }, [month])
+  }, [householdId, month, viewScope])
 
   useEffect(() => {
     setProfileName(String(user?.user_metadata?.display_name ?? ''))
@@ -119,19 +172,113 @@ export function ExpenseTracker() {
     }
   }, [])
 
+  const loadHouseholds = useCallback(async () => {
+    if (!supabase || !user || demoMode) {
+      setHouseholdReady(true)
+      if (!user || demoMode) { setHouseholds([]); setHouseholdRoles({}); setHouseholdId(null); setCategories([]); setBudgets([]); setRecurring([]); setMembers([]); setInvites([]) }
+      return
+    }
+    setHouseholdReady(false)
+    let invitedHouseholdId: string | null = null
+    const inviteToken = new URLSearchParams(window.location.search).get('invite')
+    if (inviteToken && !inviteProcessedRef.current) {
+      inviteProcessedRef.current = true
+      const { data, error } = await supabase.rpc('accept_household_invite', { p_token: inviteToken })
+      if (error) setNotice('That invite link is invalid, expired, or already used.')
+      else if (typeof data === 'string') {
+        invitedHouseholdId = data
+        setNotice('You joined the shared household')
+        const url = new URL(window.location.href)
+        url.searchParams.delete('invite')
+        window.history.replaceState({}, '', url)
+      }
+    }
+    let { data: membershipData, error: membershipError } = await supabase.from('household_memberships').select('household_id,role,created_at').eq('user_id', user.id).order('created_at', { ascending: true })
+    if (!membershipError && (!membershipData || membershipData.length === 0)) {
+      const { error: createError } = await supabase.rpc('get_or_create_personal_household')
+      if (!createError) ({ data: membershipData, error: membershipError } = await supabase.from('household_memberships').select('household_id,role,created_at').eq('user_id', user.id).order('created_at', { ascending: true }))
+    }
+    if (membershipError || !membershipData?.length) {
+      setHouseholds([])
+      setHouseholdId(null)
+      setFormError('Your household could not be loaded. Please refresh and try again.')
+      setHouseholdReady(true)
+      return
+    }
+    const roleMap: Record<string, HouseholdRole> = {}
+    for (const member of membershipData) roleMap[member.household_id] = member.role as HouseholdRole
+    const { data: householdData, error: householdError } = await supabase.from('households').select('id,name,owner_id').in('id', membershipData.map(member => member.household_id))
+    if (householdError || !householdData?.length) {
+      setFormError('Your household could not be loaded. Please refresh and try again.')
+      setHouseholdReady(true)
+      return
+    }
+    const availableHouseholds = householdData as HouseholdRecord[]
+    setHouseholds(availableHouseholds)
+    setHouseholdRoles(roleMap)
+    setHouseholdId(current => {
+      const preferred = invitedHouseholdId ?? (new URLSearchParams(window.location.search).get('workspace')) ?? current
+      return availableHouseholds.some(item => item.id === preferred) ? preferred : availableHouseholds[0].id
+    })
+    setFormError('')
+    setHouseholdReady(true)
+  }, [demoMode, supabase, user])
+
+  useEffect(() => { void loadHouseholds() }, [loadHouseholds])
+
+  const loadWorkspaceFeatures = useCallback(async () => {
+    if (demoMode || !supabase || !user || !householdId) {
+      setCategories(demoMode ? demoCategories : []); setBudgets([]); setRecurring([]); setMembers([]); setInvites([])
+      return
+    }
+    const [categoryResult, budgetResult, recurringResult, memberResult, inviteResult] = await Promise.all([
+      supabase.from('expense_categories').select('id,household_id,name,color,archived').eq('household_id', householdId).order('name'),
+      supabase.from('monthly_budgets').select('id,household_id,category_id,budget_month,amount').eq('household_id', householdId).order('budget_month', { ascending: false }),
+      supabase.from('recurring_expenses').select('id,household_id,category_id,title,amount,payment_mode,frequency,next_due,active').eq('household_id', householdId).order('next_due'),
+      supabase.from('household_memberships').select('household_id,user_id,role,created_at').eq('household_id', householdId).order('created_at'),
+      supabase.from('household_invites').select('id,household_id,role,expires_at,created_at').eq('household_id', householdId).is('accepted_at', null).order('created_at', { ascending: false }),
+    ])
+    setCategories((categoryResult.data ?? []) as CategoryRecord[])
+    setBudgets((budgetResult.data ?? []) as BudgetRecord[])
+    setRecurring((recurringResult.data ?? []) as RecurringRecord[])
+    setMembers((memberResult.data ?? []) as HouseholdMemberRecord[])
+    setInvites((inviteResult.data ?? []) as HouseholdInviteRecord[])
+  }, [demoMode, householdId, supabase, user])
+
+  useEffect(() => { void loadWorkspaceFeatures() }, [loadWorkspaceFeatures])
+
   const loadExpenses = useCallback(async () => {
     if (demoMode) { setExpenses(sampleExpensesForMonth(month)); setLoading(false); return }
-    if (!supabase || !user) { setExpenses([]); setLoading(false); return }
+    if (!householdReady || !supabase || !user || !householdId) { setExpenses([]); setLoading(!householdReady); return }
     setLoading(true)
-    const key = monthKey(month)
-    const start = `${key}-01`
-    const endDate = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
-    const end = `${key}-${String(endDate).padStart(2, '0')}`
-    const { data, error } = await supabase.from('expenses').select('id,created_at,expense_date,title,amount,payment_mode,user_id').eq('user_id', user.id).gte('expense_date', start).lte('expense_date', end).order('expense_date', { ascending: false }).order('created_at', { ascending: false })
-    if (error) setFormError('We couldn’t load your expenses. Please try again.')
-    else { setExpenses((data ?? []) as Expense[]); setFormError('') }
-    setLoading(false)
-  }, [demoMode, month, supabase, user])
+    const year = month.getFullYear()
+    const selectedMonth = monthKey(month)
+    const monthEnd = new Date(year, month.getMonth() + 1, 0).getDate()
+    const start = viewScope === 'month' ? `${selectedMonth}-01` : viewScope === 'year' ? `${year}-01-01` : viewScope === 'all' ? '0001-01-01' : rangeStart
+    const end = viewScope === 'month' ? `${selectedMonth}-${String(monthEnd).padStart(2, '0')}` : viewScope === 'year' ? `${year}-12-31` : viewScope === 'all' ? '9999-12-31' : rangeEnd
+    if (start > end) { setFormError('Start date must be on or before the end date.'); setExpenses([]); setLoading(false); return }
+    const fetchPeriod = async (from: string, to: string) => {
+      const results: Expense[] = []
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from('expenses').select('id,created_at,expense_date,title,amount,payment_mode,user_id,household_id,category_id,recurring_schedule_id,recurring_occurrence_date,receipt_path,receipt_file_name,receipt_content_type,receipt_size').eq('household_id', householdId).gte('expense_date', from).lte('expense_date', to).order('expense_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 499)
+        if (error) throw error
+        results.push(...((data ?? []) as Expense[]))
+        if (!data || data.length < 500) break
+      }
+      return results
+    }
+    try {
+      const [periodExpenses, lastYearExpenses] = await Promise.all([
+        fetchPeriod(start, end),
+        viewScope === 'year' ? fetchPeriod(`${year - 1}-01-01`, `${year - 1}-12-31`) : Promise.resolve([] as Expense[]),
+      ])
+      setExpenses(periodExpenses)
+      setPreviousYearTotal(lastYearExpenses.reduce((total, expense) => total + Number(expense.amount), 0))
+      setFormError('')
+    } catch {
+      setFormError('We couldn’t load your expenses. Please try again.')
+    } finally { setLoading(false) }
+  }, [demoMode, householdId, householdReady, month, rangeEnd, rangeStart, supabase, user, viewScope])
 
   useEffect(() => { void loadExpenses() }, [loadExpenses])
 
@@ -141,15 +288,27 @@ export function ExpenseTracker() {
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  const totals = useMemo(() => expenses.reduce((sum, expense) => {
+  const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories])
+  const visibleExpenses = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase()
+    return expenses.filter(expense => {
+      const matchesQuery = !query || expense.title.toLocaleLowerCase().includes(query)
+      const matchesCategory = !filterCategory || expense.category_id === filterCategory
+      const matchesPayment = !filterPayment || expense.payment_mode === filterPayment
+      return matchesQuery && matchesCategory && matchesPayment
+    })
+  }, [expenses, filterCategory, filterPayment, searchQuery])
+  const chartExpenses = useMemo(() => expenses.filter(expense => expense.expense_date.slice(0, 7) === monthKey(month)), [expenses, month])
+  const totals = useMemo(() => visibleExpenses.reduce((sum, expense) => {
     if (expense.payment_mode === 'Cash') sum.cash += Number(expense.amount)
     else sum.online += Number(expense.amount)
     return sum
-  }, { cash: 0, online: 0 }), [expenses])
+  }, { cash: 0, online: 0 }), [visibleExpenses])
   const grandTotal = totals.cash + totals.online
+  const reportLabel = viewScope === 'month' ? monthLabel(month) : viewScope === 'year' ? String(month.getFullYear()) : viewScope === 'all' ? 'All time' : `${dayLabel(rangeStart)} – ${dayLabel(rangeEnd)}`
   const today = new Date()
   const currentMonthKey = monthKey(today)
-  const firstSelectableMonth = new Date(today.getFullYear(), today.getMonth() - 35, 1)
+  const firstSelectableMonth = new Date(1900, 0, 1)
   const calendarMonths = Array.from({ length: 12 }, (_, index) => new Date(calendarYear, index, 1))
 
   const authenticate = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -161,16 +320,16 @@ export function ExpenseTracker() {
 
     try {
       if (authMode === 'forgot') {
-        const redirectTo = new URL(process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback`)
-        redirectTo.searchParams.set('next', '/reset-password')
-        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo.toString() })
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl('/reset-password') })
         setAuthMessage(error ? 'We couldn’t process that request right now. Please try again.' : 'If an account exists for this email, you’ll receive a password reset link.')
         setAuthMessageSuccess(!error)
         return
       }
 
+      const inviteToken = new URLSearchParams(window.location.search).get('invite')
+      const nextPath = inviteToken ? `/?invite=${encodeURIComponent(inviteToken)}` : '/'
       const result = authMode === 'signup'
-        ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback` } })
+        ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: authRedirectUrl(nextPath) } })
         : await supabase.auth.signInWithPassword({ email, password })
       if (result.error) {
         const message = result.error.message.toLowerCase()
@@ -197,7 +356,7 @@ export function ExpenseTracker() {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback` },
+        options: { redirectTo: authRedirectUrl(new URLSearchParams(window.location.search).get('invite') ? `/?invite=${encodeURIComponent(new URLSearchParams(window.location.search).get('invite')!)}` : '/') },
       })
       if (error) {
         setAuthMessage(error.message.toLowerCase().includes('provider is not enabled')
@@ -216,37 +375,54 @@ export function ExpenseTracker() {
     setFormError('')
     const amount = Number(draft.amount)
     if (!draft.title.trim() || !draft.expense_date || !Number.isFinite(amount) || amount <= 0) { setFormError('Enter a title and a valid amount greater than zero.'); return }
-    if (draft.expense_date.slice(0, 7) !== monthKey(month)) { setFormError('Choose a date within the selected month.'); return }
+    if (viewScope === 'month' && draft.expense_date.slice(0, 7) !== monthKey(month)) { setFormError('Choose a date within the selected month.'); return }
+    if (viewScope === 'custom' && (draft.expense_date < rangeStart || draft.expense_date > rangeEnd)) { setFormError('Choose a date within the selected range.'); return }
     setSaving(true)
 
     if (demoMode) {
       const entry: Expense = {
-        id: editingId ?? window.crypto.randomUUID(),
-        created_at: new Date().toISOString(),
-        expense_date: draft.expense_date,
-        title: draft.title.trim().slice(0, 120),
-        amount,
-        payment_mode: draft.payment_mode,
-        user_id: 'demo',
+        id: editingId ?? window.crypto.randomUUID(), created_at: new Date().toISOString(), expense_date: draft.expense_date,
+        title: draft.title.trim().slice(0, 120), amount, payment_mode: draft.payment_mode, user_id: 'demo', household_id: 'demo',
+        category_id: draft.category_id || null, recurring_schedule_id: null, recurring_occurrence_date: null,
+        receipt_path: null, receipt_file_name: null, receipt_content_type: null, receipt_size: null,
       }
       setExpenses(current => {
         const updated = editingId ? current.map(expense => expense.id === editingId ? entry : expense) : [entry, ...current]
         return updated.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
       })
-      setDraft(freshDraftForMonth(month))
-      setEditingId(null)
+      setDraft(freshDraftForMonth(month)); setReceiptFile(null); setEditingId(null)
       setNotice(editingId ? 'Expense updated in this demo' : 'Expense added to this demo')
       setSaving(false)
       return
     }
 
-    if (!supabase || !user) { setSaving(false); return }
-    const payload = { expense_date: draft.expense_date, title: draft.title.trim().slice(0, 120), amount, payment_mode: draft.payment_mode, user_id: user.id }
+    if (!supabase || !user || !householdId) { setSaving(false); return }
+    const payload = { expense_date: draft.expense_date, title: draft.title.trim().slice(0, 120), amount, payment_mode: draft.payment_mode, category_id: draft.category_id || null }
     const result = editingId
-      ? await supabase.from('expenses').update(payload).eq('id', editingId).eq('user_id', user.id)
-      : await supabase.from('expenses').insert(payload)
-    if (result.error) setFormError('Your expense could not be saved. Please try again.')
-    else { setDraft(freshDraftForMonth(month)); setEditingId(null); setNotice(editingId ? 'Expense updated' : 'Expense added'); await loadExpenses() }
+      ? await supabase.from('expenses').update(payload).eq('id', editingId).eq('household_id', householdId).select('id').single()
+      : await supabase.from('expenses').insert({ ...payload, user_id: user.id, household_id: householdId }).select('id').single()
+    if (result.error || !result.data?.id) {
+      setFormError('Your expense could not be saved. Please try again.')
+      setSaving(false)
+      return
+    }
+
+    let receiptMessage = ''
+    if (receiptFile) {
+      const formData = new FormData()
+      formData.append('expenseId', result.data.id)
+      formData.append('file', receiptFile)
+      try {
+        const upload = await fetch('/api/receipts', { method: 'POST', body: formData })
+        if (!upload.ok) {
+          const response = await upload.json().catch(() => null)
+          receiptMessage = response?.error ?? 'The expense was saved, but its receipt could not be uploaded.'
+        }
+      } catch { receiptMessage = 'The expense was saved, but its receipt could not be uploaded.' }
+    }
+    setDraft(freshDraftForMonth(month)); setReceiptFile(null); setEditingId(null)
+    setNotice(receiptMessage || (editingId ? 'Expense updated' : 'Expense added'))
+    await loadExpenses()
     setSaving(false)
   }
 
@@ -268,9 +444,17 @@ export function ExpenseTracker() {
 
   const editExpense = (expense: Expense) => {
     setEditingId(expense.id)
-    setDraft({ expense_date: expense.expense_date, title: expense.title, amount: String(expense.amount), payment_mode: expense.payment_mode })
+    setDraft({ expense_date: expense.expense_date, title: expense.title, amount: String(expense.amount), payment_mode: expense.payment_mode, category_id: expense.category_id ?? '' })
+    setReceiptFile(null)
     setFormError('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const removeReceipt = async (expenseId: string) => {
+    const response = await fetch('/api/receipts', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expenseId }) })
+    if (!response.ok) { setFormError('This receipt could not be removed. Please try again.'); return }
+    setNotice('Receipt removed')
+    await loadExpenses()
   }
 
   const deleteExpense = async (expense: Expense) => {
@@ -280,8 +464,12 @@ export function ExpenseTracker() {
       setNotice('Expense removed from this demo')
       return
     }
-    if (!supabase || !user) return
-    const { error } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', user.id)
+    if (!supabase || !user || !householdId) return
+    if (expense.receipt_path) {
+      const receiptRemoval = await fetch('/api/receipts', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expenseId: expense.id }) })
+      if (!receiptRemoval.ok) { setFormError('Remove the attached receipt before deleting this expense.'); return }
+    }
+    const { error } = await supabase.from('expenses').delete().eq('id', expense.id).eq('household_id', householdId)
     if (error) setFormError('This expense could not be deleted. Please try again.')
     else { setNotice('Expense deleted'); await loadExpenses() }
   }
@@ -290,8 +478,11 @@ export function ExpenseTracker() {
     const selectedMonth = new Date(date.getFullYear(), date.getMonth(), 1)
     setMonth(selectedMonth)
     setCalendarYear(selectedMonth.getFullYear())
+    setRangeStart(defaultRangeStart(selectedMonth))
+    setRangeEnd(defaultRangeEnd(selectedMonth))
     setMonthPickerOpen(false)
     setEditingId(null)
+    setReceiptFile(null)
     setDraft(freshDraftForMonth(selectedMonth))
     setFormError('')
   }
@@ -302,7 +493,8 @@ export function ExpenseTracker() {
   }
 
   const downloadBill = async () => {
-    const filename = `monthly-expense-report-${monthKey(month)}`
+    const reportSlug = viewScope === 'month' ? monthKey(month) : viewScope === 'year' ? String(month.getFullYear()) : viewScope === 'all' ? 'all-time' : `${rangeStart}-to-${rangeEnd}`
+    const filename = `expense-report-${reportSlug}`
     const downloadText = (content: string, type: string, extension: string) => {
       const url = URL.createObjectURL(new Blob([content], { type }))
       const anchor = document.createElement('a')
@@ -313,14 +505,18 @@ export function ExpenseTracker() {
     }
 
     if (exportFormat === 'csv') {
-      const csvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`
-      const rows = [['Date', 'Description', 'Payment mode', 'Amount'], ...expenses.map(expense => [dayLabel(expense.expense_date), expense.title, expense.payment_mode, String(Number(expense.amount))])]
+      const csvCell = (value: string | number) => {
+        const raw = String(value)
+        const safe = /^[\s]*[=+@-]/.test(raw) ? `'${raw}` : raw
+        return `"${safe.replaceAll('"', '""')}"`
+      }
+      const rows = [['Date', 'Description', 'Category', 'Payment mode', 'Amount'], ...visibleExpenses.map(expense => [dayLabel(expense.expense_date), expense.title, categoryNames.get(expense.category_id ?? '') ?? '', expense.payment_mode, String(Number(expense.amount))])]
       downloadText(rows.map(row => row.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8', 'csv')
       return
     }
 
     if (exportFormat === 'json') {
-      downloadText(JSON.stringify({ month: monthKey(month), totals: { cash: totals.cash, online: totals.online, grandTotal }, expenses }, null, 2), 'application/json;charset=utf-8', 'json')
+      downloadText(JSON.stringify({ period: reportLabel, filters: { search: searchQuery, category: filterCategory || null, paymentMode: filterPayment || null }, totals: { cash: totals.cash, online: totals.online, grandTotal }, expenses: visibleExpenses.map(expense => ({ ...expense, category: categoryNames.get(expense.category_id ?? '') ?? null })) }, null, 2), 'application/json;charset=utf-8', 'json')
       return
     }
 
@@ -344,8 +540,8 @@ export function ExpenseTracker() {
       const tableTop = 220
       const headerHeight = 40
       let rowTop = tableTop + headerHeight
-      const rows = expenses.map((expense, index) => {
-        const descriptionLines = wrapText(expense.title, 270)
+      const rows = visibleExpenses.map((expense, index) => {
+        const descriptionLines = wrapText(`${expense.title} · ${categoryNames.get(expense.category_id ?? '') ?? 'Uncategorized'}`, 270)
         const rowHeight = Math.max(44, descriptionLines.length * 21 + 18)
         const description = descriptionLines.map((line, lineIndex) => `<tspan x="238" dy="${lineIndex === 0 ? 0 : 21}">${escapeXml(line)}</tspan>`).join('')
         const row = `<rect x="40" y="${rowTop}" width="720" height="${rowHeight}" fill="${index % 2 ? '#ffffff' : '#f5f8f5'}"/><text x="55" y="${rowTop + 27}" font-size="14" fill="#344238">${escapeXml(dayLabel(expense.expense_date))}</text><text x="238" y="${rowTop + 22}" font-size="15" fill="#344238">${description}</text><text x="555" y="${rowTop + 27}" font-size="14" fill="#344238">${escapeXml(expense.payment_mode)}</text><text x="745" y="${rowTop + 27}" text-anchor="end" font-size="14" fill="#344238">${escapeXml(rupees(Number(expense.amount)))}</text>`
@@ -354,7 +550,7 @@ export function ExpenseTracker() {
       }).join('')
       const totalsTop = Math.max(rowTop + 30, tableTop + 180)
       const height = Math.max(1123, totalsTop + 125)
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}"><rect width="800" height="${height}" fill="#ffffff"/><rect width="800" height="181" fill="#19372d"/><text x="57" y="80" font-size="25" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">MONTHLY EXPENSE REPORT</text><text x="57" y="121" font-size="16" font-family="Arial,sans-serif" fill="#ffffff">${escapeXml(monthLabel(month))}</text><text x="57" y="151" font-size="14" font-family="Arial,sans-serif" fill="#ffffff">${expenses.length} ${expenses.length === 1 ? 'transaction' : 'transactions'}</text><rect x="40" y="${tableTop}" width="720" height="${headerHeight}" fill="#235b45"/><text x="55" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">DATE</text><text x="238" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">DESCRIPTION</text><text x="555" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">MODE</text><text x="745" y="${tableTop + 26}" text-anchor="end" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">AMOUNT</text>${rows}<line x1="57" y1="${totalsTop}" x2="743" y2="${totalsTop}" stroke="#dee5df"/><text x="57" y="${totalsTop + 30}" font-size="14" font-family="Arial,sans-serif" fill="#465249">Cash total</text><text x="743" y="${totalsTop + 30}" text-anchor="end" font-size="14" font-family="Arial,sans-serif" fill="#465249">${escapeXml(rupees(totals.cash))}</text><text x="57" y="${totalsTop + 58}" font-size="14" font-family="Arial,sans-serif" fill="#465249">Online total</text><text x="743" y="${totalsTop + 58}" text-anchor="end" font-size="14" font-family="Arial,sans-serif" fill="#465249">${escapeXml(rupees(totals.online))}</text><text x="57" y="${totalsTop + 94}" font-size="17" font-family="Arial,sans-serif" font-weight="700" fill="#19372d">Grand total</text><text x="743" y="${totalsTop + 94}" text-anchor="end" font-size="17" font-family="Arial,sans-serif" fill="#19372d">${escapeXml(rupees(grandTotal))}</text></svg>`
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}"><rect width="800" height="${height}" fill="#ffffff"/><rect width="800" height="181" fill="#19372d"/><text x="57" y="80" font-size="25" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">EXPENSE REPORT</text><text x="57" y="121" font-size="16" font-family="Arial,sans-serif" fill="#ffffff">${escapeXml(reportLabel)}</text><text x="57" y="151" font-size="14" font-family="Arial,sans-serif" fill="#ffffff">${visibleExpenses.length} ${visibleExpenses.length === 1 ? 'transaction' : 'transactions'}</text><rect x="40" y="${tableTop}" width="720" height="${headerHeight}" fill="#235b45"/><text x="55" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">DATE</text><text x="238" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">DESCRIPTION</text><text x="555" y="${tableTop + 26}" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">MODE</text><text x="745" y="${tableTop + 26}" text-anchor="end" font-size="13" font-family="Arial,sans-serif" font-weight="700" fill="#ffffff">AMOUNT</text>${rows}<line x1="57" y1="${totalsTop}" x2="743" y2="${totalsTop}" stroke="#dee5df"/><text x="57" y="${totalsTop + 30}" font-size="14" font-family="Arial,sans-serif" fill="#465249">Cash total</text><text x="743" y="${totalsTop + 30}" text-anchor="end" font-size="14" font-family="Arial,sans-serif" fill="#465249">${escapeXml(rupees(totals.cash))}</text><text x="57" y="${totalsTop + 58}" font-size="14" font-family="Arial,sans-serif" fill="#465249">Online total</text><text x="743" y="${totalsTop + 58}" text-anchor="end" font-size="14" font-family="Arial,sans-serif" fill="#465249">${escapeXml(rupees(totals.online))}</text><text x="57" y="${totalsTop + 94}" font-size="17" font-family="Arial,sans-serif" font-weight="700" fill="#19372d">Grand total</text><text x="743" y="${totalsTop + 94}" text-anchor="end" font-size="17" font-family="Arial,sans-serif" fill="#19372d">${escapeXml(rupees(grandTotal))}</text></svg>`
       const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
       try {
         const image = new Image()
@@ -407,20 +603,20 @@ export function ExpenseTracker() {
       : `Rs. ${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)}`
 
     doc.setFillColor(25, 55, 45); doc.rect(0, 0, 210, 48, 'F')
-    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.text('MONTHLY EXPENSE REPORT', 15, 21)
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text(monthLabel(month), 15, 32); doc.text(`${expenses.length} ${expenses.length === 1 ? 'transaction' : 'transactions'}`, 15, 40)
-    autoTable(doc, { startY: 58, head: [['Date', 'Description', 'Mode', 'Amount']], body: expenses.map(e => [dayLabel(e.expense_date), e.title, e.payment_mode, pdfRupees(Number(e.amount))]), styles: { font: currencyFont, fontSize: 9, cellPadding: 3 }, headStyles: { font: 'helvetica', fillColor: [35, 91, 69] }, alternateRowStyles: { fillColor: [245, 248, 245] }, columnStyles: { 3: { halign: 'right' } }, margin: { left: 15, right: 15 } })
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.text('EXPENSE REPORT', 15, 21)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text(reportLabel, 15, 32); doc.text(`${visibleExpenses.length} ${visibleExpenses.length === 1 ? 'transaction' : 'transactions'}`, 15, 40)
+    autoTable(doc, { startY: 58, head: [['Date', 'Description', 'Category', 'Mode', 'Amount']], body: visibleExpenses.map(e => [dayLabel(e.expense_date), e.title, categoryNames.get(e.category_id ?? '') ?? '—', e.payment_mode, pdfRupees(Number(e.amount))]), styles: { font: currencyFont, fontSize: 9, cellPadding: 3 }, headStyles: { font: 'helvetica', fillColor: [35, 91, 69] }, alternateRowStyles: { fillColor: [245, 248, 245] }, columnStyles: { 4: { halign: 'right' } }, margin: { left: 15, right: 15 } })
     const finalY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 68
     doc.setDrawColor(222, 229, 223); doc.line(15, finalY + 7, 195, finalY + 7)
     doc.setTextColor(70, 82, 73); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text('Cash total', 15, finalY + 17); doc.setFont(currencyFont, 'normal'); doc.text(pdfRupees(totals.cash), 195, finalY + 17, { align: 'right' })
     doc.setFont('helvetica', 'normal'); doc.text('Online total', 15, finalY + 25); doc.setFont(currencyFont, 'normal'); doc.text(pdfRupees(totals.online), 195, finalY + 25, { align: 'right' })
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(25, 55, 45); doc.text('Grand total', 15, finalY + 37); doc.setFont(currencyFont, 'normal'); doc.text(pdfRupees(grandTotal), 195, finalY + 37, { align: 'right' })
-    doc.save(`monthly-expense-report-${monthKey(month)}.pdf`)
+    doc.save(`${filename}.pdf`)
   }
 
-  if (!authReady) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><div className="loading-line" /><div className="loading-line short" /></div></main>
+  if (!authReady || (user && !demoMode && !householdReady)) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><div className="loading-line" /><div className="loading-line short" /></div></main>
 
-  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode === 'signin' && <button className="demo-launch" type="button" onClick={() => setDemoMode(true)}>Explore the sample dashboard</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
+  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode === 'signin' && <button className="demo-launch" type="button" onClick={() => setDemoMode(true)}>Explore the sample dashboard</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
 
   return <main className={demoMode ? 'tracker-shell demo-mode' : 'tracker-shell'}>
     <header className="topbar">
@@ -455,13 +651,19 @@ export function ExpenseTracker() {
 
     <section className="welcome-row" id="top"><div><p className="eyebrow">{demoMode ? 'INTERACTIVE SAMPLE' : 'YOUR MONTHLY OVERVIEW'}</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">{demoMode ? 'Try adding and editing expenses. Demo changes are not saved.' : 'Every little expense, thoughtfully accounted for.'}</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
 
-    <section className="form-card"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'A quick note keeps your budget on track'}</p></div></div>{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>
+    {!demoMode && <section className="workspace-bar" aria-label="Current household"><label>Workspace<select value={householdId ?? ''} onChange={event => setHouseholdId(event.target.value)} aria-label="Select household">{households.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><span className="role-badge">{currentRole ?? 'Loading'}</span></section>}
 
-    <ExpenseTrendChart expenses={expenses} month={month} />
+    <section className="report-controls" aria-label="Expense search and date filters"><div className="report-period-row"><label>Period<select value={viewScope} onChange={event => { const next = event.target.value as ViewScope; setViewScope(next); if (next === 'custom' && rangeStart > rangeEnd) { setRangeStart(defaultRangeStart(month)); setRangeEnd(defaultRangeEnd(month)) } }}><option value="month">Selected month</option><option value="year">Full year</option><option value="all">All time</option><option value="custom">Custom dates</option></select></label>{viewScope === 'year' && <label>Year<select value={month.getFullYear()} onChange={event => selectMonth(new Date(Number(event.target.value), month.getMonth(), 1))}>{Array.from({ length: today.getFullYear() - 1899 }, (_, index) => today.getFullYear() - index).map(year => <option key={year} value={year}>{year}</option>)}</select></label>}{viewScope === 'custom' && <><label>From<input type="date" value={rangeStart} onChange={event => setRangeStart(event.target.value)} /></label><label>To<input type="date" value={rangeEnd} onChange={event => setRangeEnd(event.target.value)} /></label></>}</div><div className="activity-filter-row"><label className="search-filter"><Search size={15} aria-hidden="true" /><span className="sr-only">Search expenses</span><input type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} placeholder="Search expenses" /></label><label><span className="sr-only">Filter by category</span><select value={filterCategory} onChange={event => setFilterCategory(event.target.value)}><option value="">All categories</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label><span className="sr-only">Filter by payment method</span><select value={filterPayment} onChange={event => setFilterPayment(event.target.value)}><option value="">All payment types</option><option value="Cash">Cash</option><option value="Online">Online</option></select></label></div><p className="filter-result-count" role="status">Showing {visibleExpenses.length} of {expenses.length} expenses · {reportLabel}</p></section>
 
-    <section className="list-section"><div className="list-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Expenses <span className="count-pill">{expenses.length}</span></h2></div><p className="sort-note"><ArrowDownToLine size={14} /> Newest first</p></div><div className="expense-list">{loading ? <div className="skeleton-list" aria-label="Loading expenses"><div /><div /><div /></div> : expenses.length === 0 ? <div className="empty-state"><span className="empty-icon"><Sparkles size={22} /></span><h3>A fresh month, a clean slate</h3><p>No expenses here yet. Add your first one above and your monthly picture will start to take shape.</p></div> : expenses.map(expense => <article className="expense-row" key={expense.id}><div className="date-tile"><span>{new Intl.DateTimeFormat('en-IN', { day: '2-digit' }).format(new Date(`${expense.expense_date}T00:00:00`))}</span><small>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(new Date(`${expense.expense_date}T00:00:00`))}</small></div><div className="expense-description"><h3>{expense.title}</h3><div className="expense-meta"><span>{dayLabel(expense.expense_date)}</span><span className={`payment-badge ${expense.payment_mode === 'Cash' ? 'cash-badge' : 'online-badge'}`}><span />{expense.payment_mode}</span></div></div><strong className="expense-amount">{rupees(Number(expense.amount))}</strong><div className="row-actions"><button className="icon-button" onClick={() => editExpense(expense)} aria-label={`Edit ${expense.title}`}><Edit2 size={16} /></button><button className="icon-button delete-button" onClick={() => void deleteExpense(expense)} aria-label={`Delete ${expense.title}`}><Trash2 size={16} /></button></div></article>)}</div></section>
+    {currentRole === 'viewer' && !demoMode && <p className="viewer-notice" role="note">You have view-only access to this household.</p>}{(demoMode || currentRole !== 'viewer') && <section className="form-card"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'A quick note keeps your budget on track'}</p></div></div>{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setReceiptFile(null); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field category-field">Category<select value={draft.category_id} onChange={e => setDraft({ ...draft, category_id: e.target.value })}><option value="">Uncategorized</option>{categories.filter(category => !category.archived).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><label className="field receipt-field">Receipt<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={saving || demoMode} onChange={event => setReceiptFile(event.target.files?.[0] ?? null)} /><small>JPG, PNG, WebP, or PDF · up to 10 MB</small></label>{receiptFile && <div className="receipt-selected"><FileText size={15} /><span>{receiptFile.name}</span><button type="button" onClick={() => setReceiptFile(null)} aria-label="Remove selected receipt"><X size={14} /></button></div>}{editingId && !demoMode && expenses.find(item => item.id === editingId)?.receipt_path && <div className="receipt-existing"><a href={`/api/receipts?expenseId=${encodeURIComponent(editingId)}`} target="_blank" rel="noreferrer"><ExternalLink size={14} /> View saved receipt</a><button type="button" className="text-action danger-action" onClick={() => void removeReceipt(editingId)}>Remove receipt</button></div>}<button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>}
 
-    <section className="summary-card"><div className="summary-top"><div><p className="eyebrow">A LITTLE PERSPECTIVE</p><h2>Your month, summed up.</h2><p className="summary-month">{monthLabel(month)} · {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}</p></div><span className="summary-symbol"><CircleDollarSign size={26} /></span></div><div className="metrics-grid"><div className="metric-box cash-metric"><span className="metric-label"><span className="metric-dot" />Cash spent</span><strong>{rupees(totals.cash)}</strong><small>Paid in person</small></div><div className="metric-box online-metric"><span className="metric-label"><span className="metric-dot" />Online spent</span><strong>{rupees(totals.online)}</strong><small>Card, UPI & transfers</small></div><div className="metric-box total-metric"><span className="metric-label">Grand total</span><strong>{rupees(grandTotal)}</strong><small>{monthLabel(month)}</small></div></div><div className="export-controls"><label className="export-format-label" htmlFor="export-format">Format<select id="export-format" value={exportFormat} onChange={event => setExportFormat(event.target.value as typeof exportFormat)}><option value="pdf">PDF document</option><option value="png">Image (PNG)</option><option value="csv">Spreadsheet (CSV)</option><option value="json">Data (JSON)</option></select></label><button className="download-button" onClick={() => void downloadBill()} disabled={loading}><ArrowDownToLine size={17} /> Download <span>{exportFormat.toUpperCase()}</span></button></div></section>
+    <ExpenseTrendChart expenses={chartExpenses} month={month} />
+    {(demoMode || (household && currentRole)) && <ExpenseFeaturePanels supabase={supabase} userId={user?.id ?? null} household={household} role={demoMode ? null : currentRole} categories={categories} budgets={budgets} recurring={recurring} members={members} invites={invites} expenses={expenses} month={month} demoMode={demoMode} onReload={async () => { await Promise.all([loadExpenses(), loadWorkspaceFeatures()]) }} onNotice={setNotice} onSelectHousehold={createdHousehold => { setHouseholds(current => [...current.filter(item => item.id !== createdHousehold.id), createdHousehold]); setHouseholdRoles(current => ({ ...current, [createdHousehold.id]: 'owner' })); setHouseholdId(createdHousehold.id) }} />}
+    {viewScope === 'year' && <ExpenseAnnualSummary year={month.getFullYear()} expenses={expenses} categories={categories} previousYearTotal={previousYearTotal} />}
+
+    <section className="list-section"><div className="list-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Expenses <span className="count-pill">{visibleExpenses.length}</span></h2></div><p className="sort-note"><ArrowDownToLine size={14} /> Newest first</p></div><div className="expense-list">{loading ? <div className="skeleton-list" aria-label="Loading expenses"><div /><div /><div /></div> : visibleExpenses.length === 0 ? <div className="empty-state"><span className="empty-icon"><Sparkles size={22} /></span><h3>{expenses.length === 0 ? 'A fresh month, a clean slate' : 'No matching expenses'}</h3><p>{expenses.length === 0 ? 'No expenses here yet. Add your first one above and your monthly picture will start to take shape.' : 'Try a different search term or remove one of the filters.'}</p></div> : visibleExpenses.map(expense => <article className="expense-row" key={expense.id}><div className="date-tile"><span>{new Intl.DateTimeFormat('en-IN', { day: '2-digit' }).format(new Date(`${expense.expense_date}T00:00:00`))}</span><small>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(new Date(`${expense.expense_date}T00:00:00`))}</small></div><div className="expense-description"><h3>{expense.title}</h3><div className="expense-meta"><span>{dayLabel(expense.expense_date)}</span>{expense.category_id && categoryNames.get(expense.category_id) && <span className="expense-category-label">{categoryNames.get(expense.category_id)}</span>}<span className={`payment-badge ${expense.payment_mode === 'Cash' ? 'cash-badge' : 'online-badge'}`}><span />{expense.payment_mode}</span></div></div><strong className="expense-amount">{rupees(Number(expense.amount))}</strong><div className="row-actions">{expense.receipt_path && <a className="icon-button receipt-link" href={`/api/receipts?expenseId=${encodeURIComponent(expense.id)}`} target="_blank" rel="noreferrer" aria-label={`Open receipt for ${expense.title}`}><FileText size={15} /></a>}{(demoMode || currentRole !== 'viewer') && <><button className="icon-button" onClick={() => editExpense(expense)} aria-label={`Edit ${expense.title}`}><Edit2 size={16} /></button><button className="icon-button delete-button" onClick={() => void deleteExpense(expense)} aria-label={`Delete ${expense.title}`}><Trash2 size={16} /></button></>}</div></article>)}</div></section>
+
+    <section className="summary-card"><div className="summary-top"><div><p className="eyebrow">A LITTLE PERSPECTIVE</p><h2>{viewScope === 'year' ? 'Your year, summed up.' : 'Your spending, summed up.'}</h2><p className="summary-month">{reportLabel} · {visibleExpenses.length} {visibleExpenses.length === 1 ? 'expense' : 'expenses'}</p></div><span className="summary-symbol"><CircleDollarSign size={26} /></span></div><div className="metrics-grid"><div className="metric-box cash-metric"><span className="metric-label"><span className="metric-dot" />Cash spent</span><strong>{rupees(totals.cash)}</strong><small>Paid in person</small></div><div className="metric-box online-metric"><span className="metric-label"><span className="metric-dot" />Online spent</span><strong>{rupees(totals.online)}</strong><small>Card, UPI & transfers</small></div><div className="metric-box total-metric"><span className="metric-label">Grand total</span><strong>{rupees(grandTotal)}</strong><small>{reportLabel}</small></div></div><div className="export-controls"><label className="export-format-label" htmlFor="export-format">Format<select id="export-format" value={exportFormat} onChange={event => setExportFormat(event.target.value as typeof exportFormat)}><option value="pdf">PDF document</option><option value="png">Image (PNG)</option><option value="csv">Spreadsheet (CSV)</option><option value="json">Data (JSON)</option></select></label><button className="download-button" onClick={() => void downloadBill()} disabled={loading}><ArrowDownToLine size={17} /> Download <span>{exportFormat.toUpperCase()}</span></button></div></section>
 
     <footer className="page-footer"><span>Made for mindful money moments.</span><span><span className="footer-dot" />{demoMode ? 'Demo data only' : 'Synced securely'}</span></footer>
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}

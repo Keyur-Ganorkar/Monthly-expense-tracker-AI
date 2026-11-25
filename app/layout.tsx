@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Monthly Expense Tracker',
-  description: 'A thoughtful, private place to track your monthly expenses and understand your spending.',
+  title: 'Monthly Expense Tracker | Budgets & Insights',
+  description: 'Track household expenses, set monthly budgets, manage recurring bills, and understand spending across every year.',
   generator: 'v0.app',
   icons: {
     icon: [
@@ -26,8 +26,11 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light',
-  themeColor: '#f6f7f4',
+  colorScheme: 'light dark',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f6f7f4' },
+    { media: '(prefers-color-scheme: dark)', color: '#111713' },
+  ],
   userScalable: true,
 }
 
