@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { User } from '@supabase/supabase-js'
 import { jsPDF } from 'jspdf'
@@ -8,7 +8,7 @@ import autoTable from 'jspdf-autotable'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown,
   CircleDollarSign, Copy, CreditCard, Edit2, Eye, EyeOff, LogOut, Plus, ReceiptText,
-  Sparkles, Trash2, Wallet, X,
+  Sparkles, Trash2, UserRound, Wallet, X,
 } from 'lucide-react'
 
 type Expense = {
@@ -23,6 +23,10 @@ type Expense = {
 
 type ExpenseDraft = { expense_date: string; title: string; amount: string; payment_mode: 'Cash' | 'Online' }
 const freshDraft = (): ExpenseDraft => ({ expense_date: new Date().toLocaleDateString('en-CA'), title: '', amount: '', payment_mode: 'Online' })
+const freshDraftForMonth = (date: Date): ExpenseDraft => {
+  const draft = freshDraft()
+  return { ...draft, expense_date: monthKey(date) === monthKey(new Date()) ? draft.expense_date : `${monthKey(date)}-01` }
+}
 const sampleExpensesForMonth = (date: Date): Expense[] => {
   const key = monthKey(date)
   const createdAt = new Date(`${key}-20T12:00:00`).toISOString()
@@ -55,13 +59,21 @@ export function ExpenseTracker() {
   const [authMessage, setAuthMessage] = useState('')
   const [authMessageSuccess, setAuthMessageSuccess] = useState(false)
   const [month, setMonth] = useState(() => parseMonth(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('month') ?? ''))
+  const [calendarYear, setCalendarYear] = useState(() => month.getFullYear())
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const [profileMessage, setProfileMessage] = useState('')
+  const [profileSaving, setProfileSaving] = useState(false)
+  const monthPickerRef = useRef<HTMLDivElement>(null)
+  const profileRef = useRef<HTMLDivElement>(null)
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [formError, setFormError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [draft, setDraft] = useState<ExpenseDraft>(freshDraft)
+  const [draft, setDraft] = useState<ExpenseDraft>(() => freshDraftForMonth(month))
 
   useEffect(() => {
     const client = createClient()
@@ -81,6 +93,27 @@ export function ExpenseTracker() {
     params.set('month', monthKey(month))
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`)
   }, [month])
+
+  useEffect(() => {
+    setProfileName(String(user?.user_metadata?.display_name ?? ''))
+  }, [user])
+
+  useEffect(() => {
+    const closePopovers = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!monthPickerRef.current?.contains(target)) setMonthPickerOpen(false)
+      if (!profileRef.current?.contains(target)) setProfileOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMonthPickerOpen(false); setProfileOpen(false) }
+    }
+    document.addEventListener('pointerdown', closePopovers)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closePopovers)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [])
 
   const loadExpenses = useCallback(async () => {
     if (demoMode) { setExpenses(sampleExpensesForMonth(month)); setLoading(false); return }
@@ -110,6 +143,10 @@ export function ExpenseTracker() {
     return sum
   }, { cash: 0, online: 0 }), [expenses])
   const grandTotal = totals.cash + totals.online
+  const today = new Date()
+  const currentMonthKey = monthKey(today)
+  const firstSelectableMonth = new Date(today.getFullYear(), today.getMonth() - 35, 1)
+  const calendarMonths = Array.from({ length: 12 }, (_, index) => new Date(calendarYear, index, 1))
 
   const authenticate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -153,53 +190,124 @@ export function ExpenseTracker() {
 
   const saveExpense = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!supabase || !user || demoMode) return
     setFormError('')
     const amount = Number(draft.amount)
     if (!draft.title.trim() || !draft.expense_date || !Number.isFinite(amount) || amount <= 0) { setFormError('Enter a title and a valid amount greater than zero.'); return }
     if (draft.expense_date.slice(0, 7) !== monthKey(month)) { setFormError('Choose a date within the selected month.'); return }
     setSaving(true)
-    const payload = { expense_date: draft.expense_date, title: draft.title.trim().slice(0, 120), amount, payment_mode: draft.payment_mode, user_id: user?.id }
+
+    if (demoMode) {
+      const entry: Expense = {
+        id: editingId ?? window.crypto.randomUUID(),
+        created_at: new Date().toISOString(),
+        expense_date: draft.expense_date,
+        title: draft.title.trim().slice(0, 120),
+        amount,
+        payment_mode: draft.payment_mode,
+        user_id: 'demo',
+      }
+      setExpenses(current => {
+        const updated = editingId ? current.map(expense => expense.id === editingId ? entry : expense) : [entry, ...current]
+        return updated.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
+      })
+      setDraft(freshDraftForMonth(month))
+      setEditingId(null)
+      setNotice(editingId ? 'Expense updated in this demo' : 'Expense added to this demo')
+      setSaving(false)
+      return
+    }
+
+    if (!supabase || !user) { setSaving(false); return }
+    const payload = { expense_date: draft.expense_date, title: draft.title.trim().slice(0, 120), amount, payment_mode: draft.payment_mode, user_id: user.id }
     const result = editingId
-      ? await supabase.from('expenses').update(payload).eq('id', editingId).eq('user_id', user!.id)
+      ? await supabase.from('expenses').update(payload).eq('id', editingId).eq('user_id', user.id)
       : await supabase.from('expenses').insert(payload)
     if (result.error) setFormError('Your expense could not be saved. Please try again.')
-    else { setDraft(freshDraft()); setEditingId(null); setNotice(editingId ? 'Expense updated' : 'Expense added'); await loadExpenses() }
+    else { setDraft(freshDraftForMonth(month)); setEditingId(null); setNotice(editingId ? 'Expense updated' : 'Expense added'); await loadExpenses() }
     setSaving(false)
   }
 
+  const saveProfile = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase || !user) return
+    const displayName = profileName.trim()
+    if (!displayName) { setProfileMessage('Enter a display name.'); return }
+    setProfileSaving(true)
+    setProfileMessage('')
+    const { data, error } = await supabase.auth.updateUser({ data: { display_name: displayName } })
+    if (error) setProfileMessage('Your profile could not be updated. Please try again.')
+    else {
+      if (data.user) setUser(data.user)
+      setProfileMessage('Profile updated.')
+    }
+    setProfileSaving(false)
+  }
+
   const editExpense = (expense: Expense) => {
-    if (demoMode) return
     setEditingId(expense.id)
     setDraft({ expense_date: expense.expense_date, title: expense.title, amount: String(expense.amount), payment_mode: expense.payment_mode })
+    setFormError('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const deleteExpense = async (expense: Expense) => {
-    if (!supabase || !user || demoMode) return
     if (!window.confirm(`Delete “${expense.title}” (${rupees(Number(expense.amount))})? This can’t be undone.`)) return
-    const { error } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', user!.id)
+    if (demoMode) {
+      setExpenses(current => current.filter(item => item.id !== expense.id))
+      setNotice('Expense removed from this demo')
+      return
+    }
+    if (!supabase || !user) return
+    const { error } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', user.id)
     if (error) setFormError('This expense could not be deleted. Please try again.')
     else { setNotice('Expense deleted'); await loadExpenses() }
   }
 
-  const changeMonth = (offset: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1))
+  const selectMonth = (date: Date) => {
+    const selectedMonth = new Date(date.getFullYear(), date.getMonth(), 1)
+    setMonth(selectedMonth)
+    setCalendarYear(selectedMonth.getFullYear())
+    setMonthPickerOpen(false)
+    setEditingId(null)
+    setDraft(freshDraftForMonth(selectedMonth))
+    setFormError('')
+  }
+  const changeMonth = (offset: number) => selectMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1))
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(window.location.href); setNotice('Share link copied') }
     catch { setNotice('Unable to copy link. Copy the address bar URL instead.') }
   }
 
-  const downloadBill = () => {
+  const downloadBill = async () => {
     const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+    let currencyFontLoaded = false
+    try {
+      const response = await fetch('/NotoSans-Variable.ttf')
+      if (response.ok) {
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        let binary = ''
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+        doc.addFileToVFS('NotoSans-Variable.ttf', window.btoa(binary))
+        doc.addFont('NotoSans-Variable.ttf', 'NotoSans', 'normal')
+        currencyFontLoaded = true
+      }
+    } catch {
+      currencyFontLoaded = false
+    }
+    const currencyFont = currencyFontLoaded ? 'NotoSans' : 'helvetica'
+    const pdfRupees = (amount: number) => currencyFontLoaded
+      ? rupees(amount)
+      : `Rs. ${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)}`
+
     doc.setFillColor(25, 55, 45); doc.rect(0, 0, 210, 48, 'F')
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.text('MONTHLY EXPENSE REPORT', 15, 21)
     doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text(monthLabel(month), 15, 32); doc.text(`${expenses.length} ${expenses.length === 1 ? 'transaction' : 'transactions'}`, 15, 40)
-    autoTable(doc, { startY: 58, head: [['Date', 'Description', 'Mode', 'Amount']], body: expenses.map(e => [dayLabel(e.expense_date), e.title, e.payment_mode, rupees(Number(e.amount))]), styles: { fontSize: 9, cellPadding: 3 }, headStyles: { fillColor: [35, 91, 69] }, alternateRowStyles: { fillColor: [245, 248, 245] }, columnStyles: { 3: { halign: 'right' } }, margin: { left: 15, right: 15 } })
+    autoTable(doc, { startY: 58, head: [['Date', 'Description', 'Mode', 'Amount']], body: expenses.map(e => [dayLabel(e.expense_date), e.title, e.payment_mode, pdfRupees(Number(e.amount))]), styles: { font: currencyFont, fontSize: 9, cellPadding: 3 }, headStyles: { font: 'helvetica', fillColor: [35, 91, 69] }, alternateRowStyles: { fillColor: [245, 248, 245] }, columnStyles: { 3: { halign: 'right' } }, margin: { left: 15, right: 15 } })
     const finalY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 68
     doc.setDrawColor(222, 229, 223); doc.line(15, finalY + 7, 195, finalY + 7)
-    doc.setTextColor(70, 82, 73); doc.setFontSize(10); doc.text('Cash total', 15, finalY + 17); doc.text(rupees(totals.cash), 195, finalY + 17, { align: 'right' })
-    doc.text('Online total', 15, finalY + 25); doc.text(rupees(totals.online), 195, finalY + 25, { align: 'right' })
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(25, 55, 45); doc.text('Grand total', 15, finalY + 37); doc.text(rupees(grandTotal), 195, finalY + 37, { align: 'right' })
+    doc.setTextColor(70, 82, 73); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text('Cash total', 15, finalY + 17); doc.setFont(currencyFont, 'normal'); doc.text(pdfRupees(totals.cash), 195, finalY + 17, { align: 'right' })
+    doc.setFont('helvetica', 'normal'); doc.text('Online total', 15, finalY + 25); doc.setFont(currencyFont, 'normal'); doc.text(pdfRupees(totals.online), 195, finalY + 25, { align: 'right' })
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(25, 55, 45); doc.text('Grand total', 15, finalY + 37); doc.setFont(currencyFont, 'normal'); doc.text(pdfRupees(grandTotal), 195, finalY + 37, { align: 'right' })
     doc.save(`monthly-expense-report-${monthKey(month)}.pdf`)
   }
 
@@ -208,9 +316,37 @@ export function ExpenseTracker() {
   if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode === 'signin' && <button className="demo-launch" type="button" onClick={() => setDemoMode(true)}>Explore the sample dashboard</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
 
   return <main className={demoMode ? 'tracker-shell demo-mode' : 'tracker-shell'}>
-    <header className="topbar"><a className="brand" href="#top"><span className="brand-mark"><ReceiptText size={20} /></span><span>Monthly Expense Tracker</span></a><div className="topbar-actions"><div className="month-picker"><button className="month-arrow" aria-label="Previous month" onClick={() => changeMonth(-1)}><ArrowLeft size={16} /></button><label className="month-select-wrap"><CalendarDays size={16} /><select aria-label="Select month" value={monthKey(month)} onChange={e => setMonth(parseMonth(e.target.value))}>{Array.from({ length: 36 }, (_, i) => { const date = new Date(new Date().getFullYear(), new Date().getMonth() - i, 1); return <option key={monthKey(date)} value={monthKey(date)}>{monthLabel(date)}</option> })}</select><ChevronDown size={14} className="select-chevron" /></label><button className="month-arrow" aria-label="Next month" onClick={() => changeMonth(1)} disabled={monthKey(month) >= monthKey(new Date())}><ArrowRight size={16} /></button></div><button className="share-button" onClick={copyLink}><Copy size={15} /><span>Copy Share Link</span></button><button className="icon-button signout-button" onClick={() => { if (demoMode) setDemoMode(false); else if (supabase) void supabase.auth.signOut() }} aria-label={demoMode ? 'Exit demo' : 'Sign out'}><LogOut size={17} /></button></div></header>
+    <header className="topbar">
+      <a className="brand" href="#top" aria-label="Monthly Expense Tracker home"><span className="brand-mark"><ReceiptText size={20} /></span><span>Monthly Expense Tracker</span></a>
+      <div className="topbar-actions">
+        <div className="month-picker" ref={monthPickerRef}>
+          <button type="button" className="month-arrow" aria-label="Previous month" onClick={() => changeMonth(-1)} disabled={monthKey(month) <= monthKey(firstSelectableMonth)}><ArrowLeft size={16} /></button>
+          <button type="button" className="month-select-button" aria-label={`Choose month, currently ${monthLabel(month)}`} aria-expanded={monthPickerOpen} aria-controls="month-options" onClick={() => { setCalendarYear(month.getFullYear()); setMonthPickerOpen(open => !open) }}><CalendarDays size={15} /><span>{monthLabel(month)}</span><ChevronDown size={14} /></button>
+          <button type="button" className="month-arrow" aria-label="Next month" onClick={() => changeMonth(1)} disabled={monthKey(month) >= currentMonthKey}><ArrowRight size={16} /></button>
+          {monthPickerOpen && <div className="month-popover" id="month-options" role="group" aria-label="Choose a month">
+            <div className="month-popover-heading"><button type="button" className="year-arrow" aria-label="Previous year" disabled={calendarYear <= firstSelectableMonth.getFullYear()} onClick={() => setCalendarYear(year => year - 1)}><ArrowLeft size={15} /></button><strong>{calendarYear}</strong><button type="button" className="year-arrow" aria-label="Next year" disabled={calendarYear >= today.getFullYear()} onClick={() => setCalendarYear(year => year + 1)}><ArrowRight size={15} /></button></div>
+            <div className="month-grid">{calendarMonths.map(option => {
+              const optionKey = monthKey(option)
+              const disabled = optionKey < monthKey(firstSelectableMonth) || optionKey > currentMonthKey
+              return <button key={optionKey} type="button" className={optionKey === monthKey(month) ? 'month-option selected' : 'month-option'} aria-pressed={optionKey === monthKey(month)} disabled={disabled} onClick={() => selectMonth(option)}>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(option)}</button>
+            })}</div>
+          </div>}
+        </div>
+        <button type="button" className="share-button" onClick={copyLink}><Copy size={15} /><span>Copy Share Link</span></button>
+        <div className="profile-wrap" ref={profileRef}>
+          <button type="button" className="profile-button" aria-label={profileOpen ? 'Close profile settings' : 'Open profile settings'} aria-expanded={profileOpen} aria-controls="profile-menu" onClick={() => setProfileOpen(open => !open)}><UserRound size={17} /></button>
+          {profileOpen && <section className="profile-menu" id="profile-menu" aria-label="Profile settings">
+            {demoMode ? <><p className="eyebrow">PREVIEW PROFILE</p><strong>Guest preview</strong><p className="profile-help">Demo changes stay in memory and are cleared when you leave.</p><button type="button" className="profile-signout" onClick={() => { setDemoMode(false); setProfileOpen(false) }}><LogOut size={15} /> Exit demo</button></> : <>
+              <div className="profile-identity"><p className="eyebrow">ACCOUNT</p><span>{user?.email}</span></div>
+              <form className="profile-form" onSubmit={saveProfile}><label>Display name<input type="text" autoComplete="name" maxLength={60} required value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="Your name" /></label>{profileMessage && <p className={profileMessage === 'Profile updated.' ? 'profile-message success' : 'profile-message'} role="status">{profileMessage}</p>}<button type="submit" className="primary-button profile-save" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</button></form>
+              <button type="button" className="profile-signout" onClick={() => { setProfileOpen(false); void supabase?.auth.signOut() }}><LogOut size={15} /> Sign out</button>
+            </>}
+          </section>}
+        </div>
+      </div>
+    </header>
 
-    <section className="welcome-row" id="top"><div><p className="eyebrow">{demoMode ? 'READ-ONLY SAMPLE' : 'YOUR MONTHLY OVERVIEW'}</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">{demoMode ? 'Sample expenses only. Nothing is saved in preview mode.' : 'Every little expense, thoughtfully accounted for.'}</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
+    <section className="welcome-row" id="top"><div><p className="eyebrow">{demoMode ? 'INTERACTIVE SAMPLE' : 'YOUR MONTHLY OVERVIEW'}</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">{demoMode ? 'Try adding and editing expenses. Demo changes are not saved.' : 'Every little expense, thoughtfully accounted for.'}</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
 
     <section className="form-card"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'A quick note keeps your budget on track'}</p></div></div>{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>
 
