@@ -230,6 +230,15 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
   }
 
   return <section className="feature-panels" aria-label="Budget and household tools">
+    <div className="feature-guide">
+      <h2>Make the tracker work for you</h2>
+      <ul>
+        <li><strong>Monthly budget:</strong> Open the panel, choose an overall or category limit, and save it for the month selected above.</li>
+        <li><strong>Categories:</strong> Add your own labels here, then choose one when adding an expense.</li>
+        <li><strong>Recurring:</strong> Save a schedule with its next due date, then choose “Add due expenses” when you want due items added. Schedules do not post automatically.</li>
+        <li><strong>Shared household:</strong> Owners create an invite link in the panel below. Share it with household members and choose editor or view-only access.</li>
+      </ul>
+    </div>
     <details className="feature-panel">
       <summary><span className="feature-panel-icon"><Wallet size={16} /></span><span><strong>Monthly budgets</strong><small>{budgetStatus.length ? `${budgetStatus.length} active for ${month.toLocaleDateString('en-IN', { month: 'short' })}` : 'Set a limit and keep spending in view'}</small></span><span className="feature-chevron" aria-hidden="true">+</span></summary>
       <div className="feature-panel-content">
