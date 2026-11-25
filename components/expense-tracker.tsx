@@ -23,6 +23,15 @@ type Expense = {
 
 type ExpenseDraft = { expense_date: string; title: string; amount: string; payment_mode: 'Cash' | 'Online' }
 const freshDraft = (): ExpenseDraft => ({ expense_date: new Date().toLocaleDateString('en-CA'), title: '', amount: '', payment_mode: 'Online' })
+const sampleExpensesForMonth = (date: Date): Expense[] => {
+  const key = monthKey(date)
+  const createdAt = new Date(`${key}-20T12:00:00`).toISOString()
+  return [
+    { id: 'demo-groceries', created_at: createdAt, expense_date: `${key}-20`, title: 'Weekly groceries', amount: 1840, payment_mode: 'Online', user_id: 'demo' },
+    { id: 'demo-transit', created_at: createdAt, expense_date: `${key}-14`, title: 'Metro card top-up', amount: 300, payment_mode: 'Cash', user_id: 'demo' },
+    { id: 'demo-coffee', created_at: createdAt, expense_date: `${key}-08`, title: 'Coffee with friends', amount: 420, payment_mode: 'Online', user_id: 'demo' },
+  ]
+}
 const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 const parseMonth = (value: string) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return new Date()
@@ -41,6 +50,7 @@ export function ExpenseTracker() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [demoMode, setDemoMode] = useState(false)
   const [authBusy, setAuthBusy] = useState(false)
   const [authMessage, setAuthMessage] = useState('')
   const [authMessageSuccess, setAuthMessageSuccess] = useState(false)
@@ -73,6 +83,7 @@ export function ExpenseTracker() {
   }, [month])
 
   const loadExpenses = useCallback(async () => {
+    if (demoMode) { setExpenses(sampleExpensesForMonth(month)); setLoading(false); return }
     if (!supabase || !user) { setExpenses([]); setLoading(false); return }
     setLoading(true)
     const key = monthKey(month)
@@ -83,7 +94,7 @@ export function ExpenseTracker() {
     if (error) setFormError('We couldn’t load your expenses. Please try again.')
     else { setExpenses((data ?? []) as Expense[]); setFormError('') }
     setLoading(false)
-  }, [month, supabase, user])
+  }, [demoMode, month, supabase, user])
 
   useEffect(() => { void loadExpenses() }, [loadExpenses])
 
@@ -142,7 +153,7 @@ export function ExpenseTracker() {
 
   const saveExpense = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!supabase || !user) return
+    if (!supabase || !user || demoMode) return
     setFormError('')
     const amount = Number(draft.amount)
     if (!draft.title.trim() || !draft.expense_date || !Number.isFinite(amount) || amount <= 0) { setFormError('Enter a title and a valid amount greater than zero.'); return }
@@ -158,13 +169,14 @@ export function ExpenseTracker() {
   }
 
   const editExpense = (expense: Expense) => {
+    if (demoMode) return
     setEditingId(expense.id)
     setDraft({ expense_date: expense.expense_date, title: expense.title, amount: String(expense.amount), payment_mode: expense.payment_mode })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const deleteExpense = async (expense: Expense) => {
-    if (!supabase || !user) return
+    if (!supabase || !user || demoMode) return
     if (!window.confirm(`Delete “${expense.title}” (${rupees(Number(expense.amount))})? This can’t be undone.`)) return
     const { error } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', user!.id)
     if (error) setFormError('This expense could not be deleted. Please try again.')
@@ -193,12 +205,12 @@ export function ExpenseTracker() {
 
   if (!authReady) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><div className="loading-line" /><div className="loading-line short" /></div></main>
 
-  if (!user) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
+  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode === 'signin' && <button className="demo-launch" type="button" onClick={() => setDemoMode(true)}>Explore the sample dashboard</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
 
-  return <main className="tracker-shell">
-    <header className="topbar"><a className="brand" href="#top"><span className="brand-mark"><ReceiptText size={20} /></span><span>Monthly Expense Tracker</span></a><div className="topbar-actions"><div className="month-picker"><button className="month-arrow" aria-label="Previous month" onClick={() => changeMonth(-1)}><ArrowLeft size={16} /></button><label className="month-select-wrap"><CalendarDays size={16} /><select aria-label="Select month" value={monthKey(month)} onChange={e => setMonth(parseMonth(e.target.value))}>{Array.from({ length: 36 }, (_, i) => { const date = new Date(new Date().getFullYear(), new Date().getMonth() - i, 1); return <option key={monthKey(date)} value={monthKey(date)}>{monthLabel(date)}</option> })}</select><ChevronDown size={14} className="select-chevron" /></label><button className="month-arrow" aria-label="Next month" onClick={() => changeMonth(1)} disabled={monthKey(month) >= monthKey(new Date())}><ArrowRight size={16} /></button></div><button className="share-button" onClick={copyLink}><Copy size={15} /><span>Copy Share Link</span></button><button className="icon-button signout-button" onClick={() => { if (supabase) void supabase.auth.signOut() }} aria-label="Sign out"><LogOut size={17} /></button></div></header>
+  return <main className={demoMode ? 'tracker-shell demo-mode' : 'tracker-shell'}>
+    <header className="topbar"><a className="brand" href="#top"><span className="brand-mark"><ReceiptText size={20} /></span><span>Monthly Expense Tracker</span></a><div className="topbar-actions"><div className="month-picker"><button className="month-arrow" aria-label="Previous month" onClick={() => changeMonth(-1)}><ArrowLeft size={16} /></button><label className="month-select-wrap"><CalendarDays size={16} /><select aria-label="Select month" value={monthKey(month)} onChange={e => setMonth(parseMonth(e.target.value))}>{Array.from({ length: 36 }, (_, i) => { const date = new Date(new Date().getFullYear(), new Date().getMonth() - i, 1); return <option key={monthKey(date)} value={monthKey(date)}>{monthLabel(date)}</option> })}</select><ChevronDown size={14} className="select-chevron" /></label><button className="month-arrow" aria-label="Next month" onClick={() => changeMonth(1)} disabled={monthKey(month) >= monthKey(new Date())}><ArrowRight size={16} /></button></div><button className="share-button" onClick={copyLink}><Copy size={15} /><span>Copy Share Link</span></button><button className="icon-button signout-button" onClick={() => { if (demoMode) setDemoMode(false); else if (supabase) void supabase.auth.signOut() }} aria-label={demoMode ? 'Exit demo' : 'Sign out'}><LogOut size={17} /></button></div></header>
 
-    <section className="welcome-row" id="top"><div><p className="eyebrow">YOUR MONTHLY OVERVIEW</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">Every little expense, thoughtfully accounted for.</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
+    <section className="welcome-row" id="top"><div><p className="eyebrow">{demoMode ? 'READ-ONLY SAMPLE' : 'YOUR MONTHLY OVERVIEW'}</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">{demoMode ? 'Sample expenses only. Nothing is saved in preview mode.' : 'Every little expense, thoughtfully accounted for.'}</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
 
     <section className="form-card"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'A quick note keeps your budget on track'}</p></div></div>{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>
 
@@ -206,7 +218,7 @@ export function ExpenseTracker() {
 
     <section className="summary-card"><div className="summary-top"><div><p className="eyebrow">A LITTLE PERSPECTIVE</p><h2>Your month, summed up.</h2><p className="summary-month">{monthLabel(month)} · {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}</p></div><span className="summary-symbol"><CircleDollarSign size={26} /></span></div><div className="metrics-grid"><div className="metric-box cash-metric"><span className="metric-label"><span className="metric-dot" />Cash spent</span><strong>{rupees(totals.cash)}</strong><small>Paid in person</small></div><div className="metric-box online-metric"><span className="metric-label"><span className="metric-dot" />Online spent</span><strong>{rupees(totals.online)}</strong><small>Card, UPI & transfers</small></div><div className="metric-box total-metric"><span className="metric-label">Grand total</span><strong>{rupees(grandTotal)}</strong><small>{monthLabel(month)}</small></div></div><button className="download-button" onClick={downloadBill} disabled={loading}><ArrowDownToLine size={17} /> Download Monthly Bill (PDF)</button></section>
 
-    <footer className="page-footer"><span>Made for mindful money moments.</span><span><span className="footer-dot" />Synced securely</span></footer>
+    <footer className="page-footer"><span>Made for mindful money moments.</span><span><span className="footer-dot" />{demoMode ? 'Demo data only' : 'Synced securely'}</span></footer>
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}
   </main>
 }
