@@ -5,6 +5,9 @@ import { NextResponse } from 'next/server'
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
+  const requestedPath = searchParams.get('next') ?? '/'
+  const requestedUrl = new URL(requestedPath, origin)
+  const destination = requestedUrl.origin === origin ? `${requestedUrl.pathname}${requestedUrl.search}${requestedUrl.hash}` : '/'
   if (!code) return NextResponse.redirect(`${origin}/?auth=error`)
 
   const cookieStore = await cookies()
@@ -21,5 +24,5 @@ export async function GET(request: Request) {
   )
 
   const { error } = await supabase.auth.exchangeCodeForSession(code)
-  return NextResponse.redirect(error ? `${origin}/?auth=error` : `${origin}/`)
+  return NextResponse.redirect(error ? `${origin}/?auth=error` : `${origin}${destination}`)
 }
