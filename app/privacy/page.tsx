@@ -49,11 +49,12 @@ export default function PrivacyPage() {
         <span className="privacy-brand"><ReceiptText size={20} aria-hidden="true" /></span>
         <p className="eyebrow">YOUR DATA, EXPLAINED</p>
         <h1>Privacy &amp; data controls</h1>
-        <p>This draft describes the app&apos;s current behavior in plain language. It is not yet a complete, legally reviewed privacy notice.</p>
+        <p>A plain-language summary of the information this tracker handles, how key features use it, and the controls available to you.</p>
+        <p className="privacy-footnote">Last updated November 26, 2026</p>
       </header>
       <section className="privacy-launch-alert" role="note" aria-labelledby="privacy-launch-title">
         <ShieldAlert size={19} aria-hidden="true" />
-        <div><h2 id="privacy-launch-title">Operator details still needed before public launch</h2><p>The app owner has not provided a legal/business name, approved policy URL, applicable jurisdictions, or verified retention schedule. Those details cannot be safely invented. This page is a transparent product-data draft, not a substitute for legal review.</p></div>
+        <div><h2 id="privacy-launch-title">Complete the operator disclosures before public launch</h2><p>This page explains the product&apos;s current data flows, but it is not a complete legal privacy notice. The operator must add their legal identity, applicable jurisdictions and legal bases, verified retention and backup timelines, provider and international-transfer disclosures, and a process for privacy-rights requests. These details are intentionally not guessed.</p></div>
       </section>
       <div className="privacy-sections">
         {sections.map(({ icon: Icon, title, body }) => <section className="privacy-card" key={title}>
@@ -65,8 +66,8 @@ export default function PrivacyPage() {
           <div><h2>Your choices</h2><p>Export your reports from the tracker, choose whether to request AI summaries, and delete your account from account settings. For support or privacy requests, email <a href="mailto:moneysupportkeyur@gmail.com">moneysupportkeyur@gmail.com</a>.</p><Link href="/account/delete" className="privacy-action-link">Review account deletion</Link></div>
         </section>
       </div>
-      <p className="privacy-footnote">Before enabling public signups, have the operator or qualified counsel complete the missing identity, legal-basis, jurisdiction, retention, provider/transfer, and rights-request disclosures and replace this draft with the approved notice.</p>
-      <footer className="privacy-footer"><span>Monthly Expense Tracker · Draft notice</span><Link href="/">Return to the tracker</Link></footer>
+      <p className="privacy-footnote">Before public launch, complete the operator and jurisdiction-specific disclosures listed above and have the final notice reviewed by qualified counsel where appropriate.</p>
+      <footer className="privacy-footer"><span>Monthly Expense Tracker · Product privacy summary</span><Link href="/">Return to the tracker</Link></footer>
     </div>
   </main>
 }
