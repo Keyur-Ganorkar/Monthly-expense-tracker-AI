@@ -11,7 +11,7 @@ import autoTable from 'jspdf-autotable'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown,
   CircleDollarSign, Copy, CreditCard, Edit2, Eye, EyeOff, ExternalLink, FileText, LogOut, Plus, ReceiptText,
-  Search, Sparkles, Trash2, UserRound, Wallet, X,
+  Monitor, Moon, Search, Sparkles, Sun, Trash2, UserRound, Wallet, X,
 } from 'lucide-react'
 
 type Expense = {
@@ -62,6 +62,7 @@ const rupees = (amount: number) => new Intl.NumberFormat('en-IN', { style: 'curr
 const monthLabel = (date: Date) => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(date)
 const dayLabel = (value: string) => new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00`))
 type ViewScope = 'month' | 'year' | 'all' | 'custom'
+type ThemeMode = 'light' | 'dark' | 'system'
 const defaultRangeStart = (date: Date) => `${date.getFullYear()}-01-01`
 const defaultRangeEnd = (date: Date) => `${date.getFullYear()}-12-31`
 const authRedirectUrl = (next: string) => {
@@ -74,6 +75,7 @@ export function ExpenseTracker() {
   const [supabase, setSupabase] = useState<ReturnType<typeof createClient> | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(false)
+  const [themeMode, setThemeMode] = useState<ThemeMode>('system')
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'forgot'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -123,6 +125,29 @@ export function ExpenseTracker() {
   const household = useMemo(() => households.find(item => item.id === householdId) ?? null, [households, householdId])
   const currentRole = householdId ? householdRoles[householdId] ?? null : null
   const hasPendingInvite = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('invite')
+
+  useEffect(() => {
+    const savedTheme = document.cookie.split('; ').find(cookie => cookie.startsWith('expense-theme='))?.split('=')[1]
+    if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') setThemeMode(savedTheme)
+  }, [])
+
+  useEffect(() => {
+    const root = document.documentElement
+    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+    const applyTheme = () => {
+      const isDark = themeMode === 'dark' || (themeMode === 'system' && systemTheme.matches)
+      root.dataset.theme = isDark ? 'dark' : 'light'
+      root.style.colorScheme = isDark ? 'dark' : 'light'
+    }
+    applyTheme()
+    systemTheme.addEventListener('change', applyTheme)
+    return () => systemTheme.removeEventListener('change', applyTheme)
+  }, [themeMode])
+
+  const selectTheme = (mode: ThemeMode) => {
+    setThemeMode(mode)
+    document.cookie = `expense-theme=${mode}; Path=/; Max-Age=31536000; SameSite=Lax`
+  }
 
   useEffect(() => {
     const client = createClient()
@@ -692,6 +717,11 @@ export function ExpenseTracker() {
               return <button key={optionKey} type="button" className={optionKey === monthKey(month) ? 'month-option selected' : 'month-option'} aria-pressed={optionKey === monthKey(month)} disabled={disabled} onClick={() => selectMonth(option)}>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(option)}</button>
             })}</div>
           </div>}
+        </div>
+        <div className="theme-switcher" role="group" aria-label="Color theme">
+          <button type="button" className="theme-option" aria-label="Light theme" title="Light" aria-pressed={themeMode === 'light'} onClick={() => selectTheme('light')}><Sun size={15} aria-hidden="true" /></button>
+          <button type="button" className="theme-option" aria-label="System theme" title="System" aria-pressed={themeMode === 'system'} onClick={() => selectTheme('system')}><Monitor size={15} aria-hidden="true" /></button>
+          <button type="button" className="theme-option" aria-label="Dark theme" title="Dark" aria-pressed={themeMode === 'dark'} onClick={() => selectTheme('dark')}><Moon size={15} aria-hidden="true" /></button>
         </div>
         <button type="button" className="share-button" onClick={copyLink}><Copy size={15} /><span>Copy Share Link</span></button>
         {!demoMode && <button type="button" className="share-button topbar-signout" onClick={() => void signOut()} aria-label="Sign out and return to sign in" title="Sign out"><LogOut size={15} /><span className="signout-label">Sign out</span></button>}
