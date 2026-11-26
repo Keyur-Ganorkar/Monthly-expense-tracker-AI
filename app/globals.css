@@ -363,8 +363,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .expense-category-label { padding: 3px 6px; border-radius: 20px; background: #f0f4ef; color: #607366; font-size: 9px; }
 
 .feature-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 22px; }
-.feature-guide { grid-column: 1 / -1; padding: 15px 17px; border: 1px solid #dce5dc; border-radius: 13px; background: #f1f5f0; color: #344239; }
-.feature-guide h2 { margin: 0 0 9px; color: #263b2d; font-size: 14px; }
+  .feature-guide { grid-column: 1 / -1; padding: 0; border: 1px solid #dce5dc; border-radius: 13px; background: #f1f5f0; color: #344239; }
+  .feature-guide > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 17px; list-style: none; cursor: pointer; }
+  .feature-guide > summary::-webkit-details-marker { display: none; }
+  .feature-guide > summary h2 { margin: 0; color: #263b2d; font-size: 14px; }
+  .feature-guide > summary span { font-size: 18px; transition: transform .2s ease; }
+  .feature-guide[open] > summary span { transform: rotate(45deg); }
+  .feature-guide ul { padding: 0 17px 15px; }
 .feature-guide ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin: 0; padding-left: 18px; }
 .feature-guide li { padding-left: 2px; color: #445248; font-size: 12px; line-height: 1.55; }
 .feature-guide li strong { color: #263b2d; }

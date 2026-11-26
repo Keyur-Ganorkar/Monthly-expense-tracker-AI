@@ -63,10 +63,51 @@ export function ExpenseImportPanel({ supabase, householdId, userId, role, catego
     setError('')
     setFileName('')
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) { setError('Choose a CSV file smaller than 5 MB.'); return }
-    if (!file.name.toLowerCase().endsWith('.csv')) { setError('Choose a .csv statement file.'); return }
+    const extension = file.name.toLowerCase().split('.').pop()
+    const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    const isCsv = extension === 'csv'
+    const isText = extension === 'txt' || file.type === 'text/plain'
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) { setError('Choose a file smaller than 5 MB.'); return }
+    if (!isCsv && !isText && !isImage) { setError('Choose a CSV, plain text, JPG, PNG, or WebP file.'); return }
     setBusy(true)
     try {
+      if (!isCsv) {
+        if (!supabase || !householdId || !canEdit(role)) throw new Error('Sign in as a household owner or editor to analyze an upload.')
+        let content: string
+        if (isImage) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('This image could not be read.'))
+            reader.onerror = () => reject(new Error('This image could not be read.'))
+            reader.readAsDataURL(file)
+          })
+          content = dataUrl
+        } else {
+          content = await file.text()
+          if (!content.trim()) throw new Error('This text file is empty.')
+        }
+        const response = await fetch('/api/expense-import/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ householdId, kind: isImage ? 'image' : 'text', content, categories: categories.filter(category => !category.archived).map(category => ({ id: category.id, name: category.name })) }),
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || 'This file could not be analyzed.')
+        const categoryByName = new Map(categories.map(category => [normalizeTitle(category.name), category.id]))
+        const parsed: ImportRow[] = (result.transactions ?? []).map((item: { date?: string; title?: string; amount?: number; paymentMode?: string; category?: string }, index: number) => {
+          const date = parseDate(item.date ?? '')
+          const title = (item.title ?? '').trim().slice(0, 120)
+          const amount = Number(item.amount)
+          if (!date || !title || !Number.isFinite(amount) || amount <= 0) return null
+          const roundedAmount = Math.round(amount * 100) / 100
+          const existing = expenses.find(expense => expense.expense_date === date && normalizeTitle(expense.title) === normalizeTitle(title) && Number(expense.amount).toFixed(2) === roundedAmount.toFixed(2))
+          return { rowNumber: index + 1, date, title, amount: roundedAmount, payment_mode: item.paymentMode?.toLowerCase() === 'cash' ? 'Cash' : 'Online', category_id: categoryByName.get(normalizeTitle(item.category ?? '')) ?? null, duplicate: existing ? 'existing' : null, matchTitle: existing?.title, include: !existing }
+        }).filter((row: ImportRow | null): row is ImportRow => row !== null)
+        if (!parsed.length) throw new Error('No clear transactions were found. Try a sharper image or the suggested format below.')
+        setRows(parsed)
+        setFileName(file.name)
+        return
+      }
       const rawRows = parseCsv(await file.text())
       if (rawRows.length < 2) throw new Error('Add a header row and at least one transaction.')
       if (rawRows.length > 1001) throw new Error('Import up to 1,000 transactions at a time.')
@@ -129,10 +170,10 @@ export function ExpenseImportPanel({ supabase, householdId, userId, role, catego
   }
 
   return <section className="import-panel" aria-labelledby="import-title">
-    <div className="import-heading"><div><p className="eyebrow">BRING YOUR HISTORY</p><h2 id="import-title">Import &amp; reconcile</h2><p>Upload a bank or card CSV. Matching date, description, and amount are flagged before import.</p></div><FileUp size={21} aria-hidden="true" /></div>
+    <div className="import-heading"><div><p className="eyebrow">BRING YOUR HISTORY</p><h2 id="import-title">Import &amp; reconcile</h2><p>Import transactions from CSV, text notes, or a clear photo. Review matches and possible duplicates before saving.</p></div><FileUp size={21} aria-hidden="true" /></div>
     {demoMode ? <p className="feature-footnote">CSV import is available in your signed-in household. The guest demo stays isolated.</p> : role === 'viewer' ? <p className="feature-footnote">Only household owners and editors can import transactions.</p> : <>
-      <label className="import-file-label"><Upload size={16} /><span>{fileName || (busy ? 'Reading file…' : 'Choose a CSV file')}</span><input type="file" accept=".csv,text/csv" onChange={event => void handleFile(event.target.files?.[0])} disabled={busy} /></label>
-      <p className="import-help">Required columns: date, description, amount. Supports signed debit amounts plus YYYY-MM-DD and DD/MM/YYYY dates. Credit/refund rows are skipped when identifiable. Up to 1,000 rows and 5 MB per import.</p>
+      <label className="import-file-label"><Upload size={16} /><span>{fileName || (busy ? 'Analyzing file…' : 'Choose CSV, text, or image')}</span><input type="file" accept=".csv,.txt,text/csv,text/plain,image/jpeg,image/png,image/webp" onChange={event => void handleFile(event.target.files?.[0])} disabled={busy} /></label>
+      <p className="import-help">CSV stays local and supports up to 1,000 rows. Plain text and JPG, PNG, or WebP images are analyzed securely to extract up to 500 expenses; review every result before importing. For best results, use one transaction per line in this format: <strong>Date | Description | Amount | Category | Payment method</strong> (for example: 2026-11-25 | Groceries | 850.00 | Food | UPI). Keep dates, amounts, and image text clear. Text files up to 100,000 characters; all uploads up to 5 MB.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {rows.length > 0 && <><div className="import-review-heading"><strong>{rows.length} valid rows · {rows.filter(row => row.duplicate).length} possible duplicates</strong><button type="button" className="secondary-action" onClick={() => setRows(current => current.map(row => ({ ...row, include: !row.include })))}>{rows.some(row => !row.include) ? 'Select all' : 'Clear selection'}</button></div><div className="import-preview" role="region" aria-label="Transactions to review"><div className="import-preview-header"><span>Import</span><span>Date &amp; description</span><span>Amount</span></div>{rows.map((row, index) => <label className={row.duplicate ? 'import-row is-duplicate' : 'import-row'} key={`${row.rowNumber}-${row.date}-${index}`}><input type="checkbox" checked={row.include} onChange={event => setRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, include: event.target.checked } : item))} /><span><strong>{row.title}</strong><small>{row.date}{row.duplicate === 'existing' ? ` · possible match: ${row.matchTitle}` : row.duplicate === 'file' ? ' · repeated in this file' : ''}</small></span><strong>{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(row.amount)}</strong></label>)}</div><button type="button" className="primary-button import-submit" onClick={() => void importRows()} disabled={busy || includedCount === 0}><Check size={15} /> Import {includedCount} {includedCount === 1 ? 'transaction' : 'transactions'}</button></>}
     </>}
