@@ -89,6 +89,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .profile-button:hover { background: #f1f4f0; color: #285b43; }
 .profile-menu { position: absolute; z-index: 50; top: calc(100% + 9px); right: 0; width: min(280px, calc(100vw - 28px)); padding: 16px; border: 1px solid #e3e9e2; border-radius: 14px; background: #fff; box-shadow: 0 16px 44px #18271c20; }
 .profile-menu .eyebrow { margin-bottom: 5px; }
+.profile-theme-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #edf0ec; color: #536157; font-size: 12px; font-weight: 600; }
+.profile-theme-row .theme-switcher { flex: 0 0 auto; }
 .profile-identity { padding-bottom: 13px; border-bottom: 1px solid #edf0ec; }
 .profile-identity span { display: block; overflow-wrap: anywhere; color: #49584c; font-size: 12px; }
 .profile-form { display: flex; flex-direction: column; gap: 8px; padding: 13px 0; }
@@ -336,7 +338,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   .expense-meta { flex-wrap: wrap; }
 }
 
-.workspace-bar { display: flex; align-items: end; gap: 10px; margin-top: 14px; }
+.workspace-bar { display: flex; align-items: end; gap: 10px; margin-top: 14px; margin-bottom: 28px; }
+.workspace-import-link { min-height: 38px; margin-left: auto; padding: 0 13px; border: 1px solid #cbdccc; border-radius: 9px; background: #f1f6f0; color: #2e6748; font-size: 12px; font-weight: 650; }
+.workspace-import-link:hover { border-color: #a9c5ad; background: #e7f0e7; }
 .workspace-bar label, .report-controls label, .feature-panel-content label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: #647267; font-size: 10px; font-weight: 650; }
 .workspace-bar select, .report-controls select, .report-controls input, .feature-panel-content input:not([type="color"]):not([type="file"]), .feature-panel-content select { min-width: 0; min-height: 38px; padding: 0 10px; border: 1px solid #e1e8e1; border-radius: 8px; background: #fff; color: #344239; font-size: 12px; }
 .workspace-bar select { width: min(100%, 320px); }
@@ -496,8 +500,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   .activity-filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search-filter { grid-column: 1 / -1; }
   .report-controls { gap: 10px; padding: 11px; }
-  .workspace-bar { justify-content: space-between; }
-  .workspace-bar label { flex: 1; }
+  .workspace-bar { flex-wrap: wrap; justify-content: space-between; }
+  .workspace-bar label { flex: 1 1 180px; }
+  .workspace-import-link { margin-left: 0; }
   .annual-summary { padding: 15px 12px; }
 }
 
@@ -523,7 +528,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 [data-theme="dark"] .theme-option { color: #a0ada2; }
 [data-theme="dark"] .theme-option:hover { background: #26312a; color: #e3ebe4; }
 [data-theme="dark"] .theme-option[aria-pressed="true"] { background: #89b393; color: #132018; }
-[data-theme="dark"] .month-select-button, [data-theme="dark"] .share-button, [data-theme="dark"] .cancel-edit, [data-theme="dark"] .profile-button, [data-theme="dark"] .month-popover-heading, [data-theme="dark"] .field, [data-theme="dark"] .mode-field legend, [data-theme="dark"] .auth-form label { color: #c5d0c6; }
+[data-theme="dark"] .month-select-button, [data-theme="dark"] .share-button, [data-theme="dark"] .cancel-edit, [data-theme="dark"] .profile-button, [data-theme="dark"] .month-popover-heading, [data-theme="dark"] .field, [data-theme="dark"] .mode-field legend, [data-theme="dark"] .auth-form label, [data-theme="dark"] .profile-theme-row { color: #c5d0c6; }
+[data-theme="dark"] .profile-theme-row { border-color: #344137; }
+[data-theme="dark"] .workspace-import-link { border-color: #446e4e; background: #243b2a; color: #b9d9bf; }
+[data-theme="dark"] .workspace-import-link:hover { border-color: #5f8f68; background: #2b4030; }
 [data-theme="dark"] .month-select-button:hover, [data-theme="dark"] .share-button:hover, [data-theme="dark"] .cancel-edit:hover, [data-theme="dark"] .profile-button:hover, [data-theme="dark"] .year-arrow, [data-theme="dark"] .month-option, [data-theme="dark"] .mode-toggle, [data-theme="dark"] .search-filter input { background: #222d25; }
 [data-theme="dark"] .month-option { color: #c0cec2; }
 [data-theme="dark"] .month-option.selected { border-color: #50765a; background: #293d2e; color: #b9d9bf; }
