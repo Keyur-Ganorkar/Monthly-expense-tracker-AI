@@ -24,7 +24,7 @@ export default function DeleteAccountPage() {
         <section className="privacy-card"><span className="privacy-card-icon"><UserRoundX size={18} aria-hidden="true" /></span><div><h2>Shared household records</h2><p>Shared expenses, income, schedules, budgets, and activity remain available to the household. Your creator attribution is removed or shown as “Former member.” Ownership moves to the longest-serving remaining editor. If there is no editor, first promote a remaining member to editor; deletion will stop rather than orphan the household.</p></div></section>
       </div>
       <div className="account-delete-panel"><h2>Confirm account deletion</h2><p>Enter your account email, then type DELETE. Your active signed-in session and matching email are checked before the deletion request is submitted.</p><AccountDeletionForm /></div>
-      <p className="privacy-footnote">If a technical failure happens after records are prepared but before the identity is removed, the page will explain the next step. Contact details for the app operator still need to be supplied before public launch.</p>
+      <p className="privacy-footnote">If a technical failure happens after records are prepared but before the identity is removed, the page will explain the next step. For support with account deletion, email <a href="mailto:moneysupportkeyur@gmail.com">moneysupportkeyur@gmail.com</a>.</p>
     </div>
   </main>
 }

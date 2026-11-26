@@ -6,3 +6,7 @@ minimumReleaseAgeExclude:
 
 allowBuilds:
   core-js: true
+
+overrides:
+  zod: ^4.6.7
+  '@ts-morph/common>minimatch': ^11.0.1

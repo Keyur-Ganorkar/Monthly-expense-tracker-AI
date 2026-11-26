@@ -1,10 +1,12 @@
 import { del, get, put } from '@vercel/blob'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { readBoundedJson, RequestBodyTooLargeError } from '@/lib/security/request'
 
 const MAX_RECEIPT_BYTES = 3 * 1024 * 1024
 const MAX_REQUEST_BYTES = MAX_RECEIPT_BYTES + 128 * 1024
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const FILE_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -13,6 +15,23 @@ const FILE_EXTENSIONS: Record<string, string> = {
 }
 
 type ReceiptExpense = { id: string; household_id: string; receipt_path: string | null; receipt_file_name: string | null }
+
+function isReceiptPathForExpense(path: string, expense: ReceiptExpense) {
+  const prefix = `receipts/${expense.household_id}/${expense.id}/`
+  return path.startsWith(prefix) && path.length > prefix.length
+}
+
+async function hasExpectedFileSignature(file: File) {
+  const header = new Uint8Array(await file.slice(0, 1024).arrayBuffer())
+  const startsWith = (signature: number[]) => signature.every((byte, index) => header[index] === byte)
+  if (file.type === 'image/jpeg') return startsWith([0xff, 0xd8, 0xff])
+  if (file.type === 'image/png') return startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  if (file.type === 'image/webp') {
+    return String.fromCharCode(...header.slice(0, 4)) === 'RIFF' && String.fromCharCode(...header.slice(8, 12)) === 'WEBP'
+  }
+  if (file.type === 'application/pdf') return new TextDecoder().decode(header).includes('%PDF-')
+  return false
+}
 
 async function readBoundedFormData(request: NextRequest) {
   const reader = request.body?.getReader()
@@ -61,11 +80,12 @@ export async function POST(request: NextRequest) {
 
   const expenseId = formData.get('expenseId')
   const file = formData.get('file')
-  if (typeof expenseId !== 'string' || !expenseId || !(file instanceof File)) {
+  if (typeof expenseId !== 'string' || !UUID_PATTERN.test(expenseId) || !(file instanceof File)) {
     return NextResponse.json({ error: 'An expense and receipt file are required.' }, { status: 400 })
   }
   if (!ALLOWED_TYPES.has(file.type)) return NextResponse.json({ error: 'Use a JPG, PNG, WebP, or PDF receipt.' }, { status: 415 })
-  if (file.size < 1 || file.size > MAX_RECEIPT_BYTES) return NextResponse.json({ error: 'Receipt files must be 10 MB or smaller.' }, { status: 413 })
+  if (file.size < 1 || file.size > MAX_RECEIPT_BYTES) return NextResponse.json({ error: 'Receipt files must be 3 MB or smaller.' }, { status: 413 })
+  if (!await hasExpectedFileSignature(file)) return NextResponse.json({ error: 'The file contents do not match a supported receipt format.' }, { status: 415 })
 
   const { data: expense, error: expenseError } = await supabase.from('expenses').select('id,household_id,receipt_path,receipt_file_name').eq('id', expenseId).maybeSingle()
   if (expenseError || !expense) return NextResponse.json({ error: 'Expense not found or you do not have access.' }, { status: 404 })
@@ -95,16 +115,17 @@ export async function POST(request: NextRequest) {
     await del(blobPathname).catch(() => undefined)
     return NextResponse.json({ error: 'The receipt could not be attached to this expense.' }, { status: 403 })
   }
-  if (typeof previousPath === 'string') await del(previousPath).catch(() => undefined)
+  if (typeof previousPath === 'string' && isReceiptPathForExpense(previousPath, previous)) await del(previousPath).catch(() => undefined)
   return NextResponse.json({ success: true, fileName: originalName })
 }
 
 export async function GET(request: NextRequest) {
   const expenseId = request.nextUrl.searchParams.get('expenseId')
-  if (!expenseId) return NextResponse.json({ error: 'Expense id is required.' }, { status: 400 })
+  if (!expenseId || !UUID_PATTERN.test(expenseId)) return NextResponse.json({ error: 'A valid expense id is required.' }, { status: 400 })
   const access = await getReceiptAccess(expenseId)
   if ('response' in access) return access.response
   if (!access.expense.receipt_path) return NextResponse.json({ error: 'No receipt is attached.' }, { status: 404 })
+  if (!isReceiptPathForExpense(access.expense.receipt_path, access.expense)) return NextResponse.json({ error: 'Receipt not found.' }, { status: 404 })
 
   try {
     const result = await get(access.expense.receipt_path, {
@@ -115,7 +136,7 @@ export async function GET(request: NextRequest) {
     if (result.statusCode === 304) {
       return new NextResponse(null, { status: 304, headers: { ETag: result.blob.etag, 'Cache-Control': 'private, no-cache' } })
     }
-    const fileName = (access.expense.receipt_file_name ?? 'receipt').replace(/[\r\n"\\]/g, '_')
+    const fileName = (access.expense.receipt_file_name ?? 'receipt').replace(/[\r\n"\\]/g, '_').slice(0, 120) || 'receipt'
     const inline = result.blob.contentType.startsWith('image/')
     return new NextResponse(result.stream, {
       headers: {
@@ -133,16 +154,20 @@ export async function GET(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   if (request.headers.get('origin') !== request.nextUrl.origin) return NextResponse.json({ error: 'Request could not be verified.' }, { status: 403 })
-  let body: { expenseId?: unknown }
-  try { body = await request.json() }
-  catch { return NextResponse.json({ error: 'Invalid request.' }, { status: 400 }) }
-  if (typeof body.expenseId !== 'string' || !body.expenseId) return NextResponse.json({ error: 'Expense id is required.' }, { status: 400 })
+  let body: Record<string, unknown>
+  try { body = await readBoundedJson(request, 4_096) }
+  catch (error) {
+    const tooLarge = error instanceof RequestBodyTooLargeError
+    return NextResponse.json({ error: tooLarge ? 'Request is too large.' : 'Invalid request.' }, { status: tooLarge ? 413 : 400 })
+  }
+  if (typeof body.expenseId !== 'string' || !UUID_PATTERN.test(body.expenseId)) return NextResponse.json({ error: 'A valid expense id is required.' }, { status: 400 })
 
   const access = await getReceiptAccess(body.expenseId)
   if ('response' in access) return access.response
   if (!access.expense.receipt_path) return NextResponse.json({ success: true })
+  if (!isReceiptPathForExpense(access.expense.receipt_path, access.expense)) return NextResponse.json({ error: 'Receipt could not be safely removed.' }, { status: 409 })
   const { data: previousPath, error } = await access.supabase.rpc('remove_expense_receipt', { p_expense_id: access.expense.id })
   if (error) return NextResponse.json({ error: 'Receipt could not be removed.' }, { status: 403 })
-  if (typeof previousPath === 'string') await del(previousPath).catch(() => undefined)
+  if (typeof previousPath === 'string' && isReceiptPathForExpense(previousPath, access.expense)) await del(previousPath).catch(() => undefined)
   return NextResponse.json({ success: true })
 }

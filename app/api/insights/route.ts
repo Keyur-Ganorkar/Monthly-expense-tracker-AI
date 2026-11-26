@@ -2,6 +2,7 @@ import { gateway, generateText } from 'ai'
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { readBoundedJson, RequestBodyTooLargeError } from '@/lib/security/request'
 
 const MAX_EXPENSES = 5000
 const PAGE_SIZE = 500
@@ -16,9 +17,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Request could not be verified.' }, { status: 403 })
   }
 
-  let body: { householdId?: unknown; consent?: unknown }
-  try { body = await request.json() }
-  catch { return NextResponse.json({ error: 'Invalid request.' }, { status: 400 }) }
+  let body: Record<string, unknown>
+  try { body = await readBoundedJson(request, 4_096) }
+  catch (error) {
+    const tooLarge = error instanceof RequestBodyTooLargeError
+    return NextResponse.json({ error: tooLarge ? 'Request is too large.' : 'Invalid request.' }, { status: tooLarge ? 413 : 400 })
+  }
   if (body.consent !== true || typeof body.householdId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.householdId)) {
     return NextResponse.json({ error: 'Confirm the data-sharing notice and select a household.' }, { status: 400 })
   }

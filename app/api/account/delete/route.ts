@@ -2,15 +2,19 @@ import { del } from '@vercel/blob'
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { readBoundedJson, RequestBodyTooLargeError } from '@/lib/security/request'
 
 export async function POST(request: NextRequest) {
   if (request.headers.get('origin') !== request.nextUrl.origin) {
     return NextResponse.json({ error: 'Request could not be verified.' }, { status: 403 })
   }
 
-  let body: { email?: unknown; confirmation?: unknown }
-  try { body = await request.json() }
-  catch { return NextResponse.json({ error: 'Invalid request.' }, { status: 400 }) }
+  let body: Record<string, unknown>
+  try { body = await readBoundedJson(request, 4_096) }
+  catch (error) {
+    const tooLarge = error instanceof RequestBodyTooLargeError
+    return NextResponse.json({ error: tooLarge ? 'Request is too large.' : 'Invalid request.' }, { status: tooLarge ? 413 : 400 })
+  }
 
   const supabase = await createServerSupabaseClient()
   const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -67,12 +71,17 @@ export async function POST(request: NextRequest) {
   for (let offset = 0; personalHouseholdIds.length; offset += 500) {
     const { data: receipts, error } = await supabase
       .from('expenses')
-      .select('receipt_path')
+      .select('id,household_id,receipt_path')
       .in('household_id', personalHouseholdIds)
       .not('receipt_path', 'is', null)
       .order('id', { ascending: true })
       .range(offset, offset + 499)
     if (error) return NextResponse.json({ error: 'Your receipt records could not be checked. No account data was changed.' }, { status: 503 })
+    const invalidReceiptReference = (receipts ?? []).some(receipt => {
+      const prefix = `receipts/${receipt.household_id}/${receipt.id}/`
+      return !receipt.receipt_path?.startsWith(prefix) || receipt.receipt_path.length <= prefix.length
+    })
+    if (invalidReceiptReference) return NextResponse.json({ error: 'A stored receipt reference failed a safety check. Your account remains active; email moneysupportkeyur@gmail.com for help.' }, { status: 503 })
     const paths = (receipts ?? []).flatMap(receipt => receipt.receipt_path ? [receipt.receipt_path] : [])
     let cleanupFailed = false
     for (let index = 0; index < paths.length; index += 25) {
@@ -95,7 +104,7 @@ export async function POST(request: NextRequest) {
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id)
   if (deleteError) {
-    return NextResponse.json({ error: 'Your personal records have been prepared for removal, but account deletion did not finish. Sign in and retry, or contact the app operator.' }, { status: 503 })
+    return NextResponse.json({ error: 'Your personal records have been prepared for removal, but account deletion did not finish. Sign in and retry, or email moneysupportkeyur@gmail.com for help.' }, { status: 503 })
   }
 
   return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } })

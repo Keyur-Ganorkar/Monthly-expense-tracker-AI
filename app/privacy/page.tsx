@@ -65,7 +65,7 @@ export default function PrivacyPage() {
           <div><h2>Your choices</h2><p>Export your reports from the tracker, choose whether to request AI summaries, and delete your account from account settings. For support or privacy requests, email <a href="mailto:moneysupportkeyur@gmail.com">moneysupportkeyur@gmail.com</a>.</p><Link href="/account/delete" className="privacy-action-link">Review account deletion</Link></div>
         </section>
       </div>
-      <p className="privacy-footnote">Before enabling public signups, have the operator or qualified counsel complete the missing identity, contact, legal-basis, jurisdiction, retention, provider/transfer, and rights-request disclosures and replace this draft with the approved notice.</p>
+      <p className="privacy-footnote">Before enabling public signups, have the operator or qualified counsel complete the missing identity, legal-basis, jurisdiction, retention, provider/transfer, and rights-request disclosures and replace this draft with the approved notice.</p>
       <footer className="privacy-footer"><span>Monthly Expense Tracker · Draft notice</span><Link href="/">Return to the tracker</Link></footer>
     </div>
   </main>
