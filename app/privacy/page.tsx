@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ArrowLeft, Bot, Database, FileText, LockKeyhole, ReceiptText, ShieldAlert, Trash2, UsersRound } from 'lucide-react'
 import { PrivacyThemeSync } from '@/components/privacy-theme-sync'
+import { SharedLedgerMark } from '@/components/shared-ledger-mark'
 
 export const metadata = {
   title: 'Privacy & data controls | Monthly Expense Tracker',
@@ -46,7 +47,7 @@ export default function PrivacyPage() {
     <div className="privacy-wrap">
       <Link className="privacy-back" href="/"><ArrowLeft size={16} aria-hidden="true" /> Back to the tracker</Link>
       <header className="privacy-hero">
-        <span className="privacy-brand"><ReceiptText size={20} aria-hidden="true" /></span>
+        <span className="privacy-brand"><SharedLedgerMark size={26} /></span>
         <p className="eyebrow">YOUR DATA, EXPLAINED</p>
         <h1>Privacy &amp; data controls</h1>
         <p>A plain-language summary of the information this tracker handles, how key features use it, and the controls available to you.</p>

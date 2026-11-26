@@ -2,7 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, ReceiptText } from 'lucide-react'
+import { Check } from 'lucide-react'
+import { SharedLedgerMark } from '@/components/shared-ledger-mark'
 import { createClient } from '@/lib/supabase/client'
 
 export function ResetPassword() {
@@ -39,5 +40,5 @@ export function ResetPassword() {
     setBusy(false)
   }
 
-  return <main className="auth-screen"><section className="auth-card"><div className="brand-mark">{success ? <Check size={21} /> : <ReceiptText size={21} />}</div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Set a new password</h1>{!ready ? <><div className="loading-line" /><div className="loading-line short" /></> : !hasSession ? <><p className="auth-copy">This reset link is invalid or has expired. Request a fresh link from the sign-in screen.</p><button className="primary-button full-button" onClick={() => router.replace('/')}>Back to sign in</button></> : <><p className="auth-copy">Choose a strong new password for your expense tracker account.</p><form className="auth-form" onSubmit={updatePassword}><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={event => setPassword(event.target.value)} placeholder="At least 8 characters" /></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} placeholder="Enter it again" /></label>{message && <p className={success ? 'auth-success' : 'form-error'} role="status">{message}</p>}<button className="primary-button full-button" disabled={busy || success}>{busy ? 'Updating…' : 'Update password'}</button></form></>}</section></main>
+  return <main className="auth-screen"><section className="auth-card"><div className="brand-mark">{success ? <Check size={21} /> : <SharedLedgerMark size={26} />}</div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Set a new password</h1>{!ready ? <><div className="loading-line" /><div className="loading-line short" /></> : !hasSession ? <><p className="auth-copy">This reset link is invalid or has expired. Request a fresh link from the sign-in screen.</p><button className="primary-button full-button" onClick={() => router.replace('/')}>Back to sign in</button></> : <><p className="auth-copy">Choose a strong new password for your expense tracker account.</p><form className="auth-form" onSubmit={updatePassword}><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={event => setPassword(event.target.value)} placeholder="At least 8 characters" /></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} placeholder="Enter it again" /></label>{message && <p className={success ? 'auth-success' : 'form-error'} role="status">{message}</p>}<button className="primary-button full-button" disabled={busy || success}>{busy ? 'Updating…' : 'Update password'}</button></form></>}</section></main>
 }
