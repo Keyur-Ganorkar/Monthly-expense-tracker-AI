@@ -648,3 +648,48 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   .import-review-heading { align-items: flex-start; flex-direction: column; }
   .import-review-heading .secondary-action { min-height: 28px; }
 }
+
+.insight-card, .account-delete-panel { margin: 18px 0; padding: 20px; border: 1px solid #e2e9e2; border-radius: 16px; background: #fff; }
+.insight-heading { display: flex; align-items: flex-start; gap: 12px; }
+.insight-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 11px; background: #eaf2eb; color: #39724e; }
+.insight-heading .eyebrow { margin-bottom: 5px; }
+.insight-heading h2, .account-delete-panel h2 { margin: 0; color: #2b382f; font-size: 16px; }
+.insight-heading p:not(.eyebrow), .account-delete-panel > p { margin: 6px 0 0; color: #78827a; font-size: 12px; line-height: 1.55; }
+.insight-consent { display: flex; align-items: flex-start; gap: 9px; margin: 17px 0 12px; color: #536157; font-size: 12px; line-height: 1.55; }
+.insight-consent input { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; accent-color: #285b43; }
+.insight-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.insight-actions > span { color: #78827a; font-size: 11px; line-height: 1.5; }
+.insight-message, .delete-message { margin: 12px 0 0; color: #a63434; font-size: 12px; line-height: 1.5; }
+.insight-result { margin-top: 16px; padding: 15px; border: 1px solid #e4ebe3; border-radius: 11px; background: #f7f9f6; color: #435247; }
+.insight-result h3 { margin: 0 0 8px; font-size: 13px; }
+.insight-result p { margin: 7px 0; font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
+.insight-result .insight-disclaimer { margin-top: 12px; color: #7a827b; font-size: 10px; }
+.delete-account-link { color: #a63434; text-decoration: none; }
+.delete-account-link:hover { background: #fff5f4; color: #8e2727; }
+.privacy-launch-alert { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 15px; padding: 16px; border: 1px solid #e4c996; border-radius: 13px; background: #fffaf0; color: #6f5426; }
+.privacy-launch-alert > svg { flex: 0 0 auto; margin-top: 1px; }
+.privacy-launch-alert h2 { margin: 0 0 5px; font-size: 13px; }
+.privacy-launch-alert p { margin: 0; font-size: 12px; line-height: 1.6; }
+.privacy-action-link { display: inline-flex; margin-top: 10px; color: #285b43; font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.account-delete-panel { margin-top: 18px; }
+.account-delete-form { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+.account-delete-form label { display: flex; flex-direction: column; gap: 6px; color: #536157; font-size: 12px; font-weight: 600; }
+.account-delete-form input { width: 100%; min-height: 42px; padding: 8px 11px; border: 1px solid #dfe5de; border-radius: 9px; background: #fff; color: #26342b; }
+.account-delete-form input:focus-visible { outline: 3px solid #c6dcc8; outline-offset: 2px; }
+.delete-warning { margin: 0; color: #8f5e36; font-size: 11px; line-height: 1.5; }
+.danger-button { min-height: 42px; padding: 0 14px; border: 1px solid #b83d3d; border-radius: 9px; background: #a93232; color: #fff; font-size: 12px; font-weight: 650; }
+.danger-button:hover:not(:disabled) { background: #8f2727; }
+.danger-button:disabled { cursor: not-allowed; opacity: .55; }
+[data-theme="dark"] .insight-card, [data-theme="dark"] .account-delete-panel { border-color: #344137; background: #1b241e; }
+[data-theme="dark"] .insight-heading h2, [data-theme="dark"] .account-delete-panel h2 { color: #e3ebe4; }
+[data-theme="dark"] .insight-heading p:not(.eyebrow), [data-theme="dark"] .account-delete-panel > p, [data-theme="dark"] .insight-consent, [data-theme="dark"] .insight-actions > span { color: #a0ada2; }
+[data-theme="dark"] .insight-result { border-color: #344137; background: #222d25; color: #dce6dd; }
+[data-theme="dark"] .insight-result .insight-disclaimer { color: #a0ada2; }
+[data-theme="dark"] .privacy-launch-alert { border-color: #62553a; background: #2b291f; color: #e3d2a8; }
+[data-theme="dark"] .privacy-action-link { color: #a6c9ab; }
+[data-theme="dark"] .account-delete-form label { color: #c1cec3; }
+[data-theme="dark"] .account-delete-form input { border-color: #344137; background: #222d25; color: #dce6dd; }
+@media (max-width: 620px) {
+  .insight-card, .account-delete-panel { padding: 15px; }
+  .insight-actions { align-items: flex-start; flex-direction: column; }
+}
