@@ -88,6 +88,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .profile-identity { padding-bottom: 13px; border-bottom: 1px solid #edf0ec; }
 .profile-identity span { display: block; overflow-wrap: anywhere; color: #49584c; font-size: 12px; }
 .profile-form { display: flex; flex-direction: column; gap: 8px; padding: 13px 0; }
+.profile-password-form { border-top: 1px solid #edf0ec; }
 .profile-form label { display: flex; flex-direction: column; gap: 6px; color: #536157; font-size: 11px; font-weight: 650; }
 .profile-form input { height: 39px; padding: 0 10px; border: 1px solid #e5e9e3; border-radius: 8px; background: #fff; color: #2f3b33; font-size: 12px; }
 .profile-form input:focus { border-color: #89ab90; outline: 3px solid #e7f0e8; }
@@ -202,9 +203,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .auth-card .eyebrow { margin-bottom: 8px; }
 .auth-card h1 { margin: 0; color: #28372d; font-size: 27px; letter-spacing: -.8px; }
 .auth-copy { margin: 9px 0 24px; color: #7e8980; font-size: 13px; line-height: 1.6; }
-.demo-launch { display: flex; width: 100%; min-height: 43px; align-items: center; justify-content: center; margin: 0 0 15px; padding: 0 12px; border: 1px solid #cddbcf; border-radius: 9px; background: #f5f8f4; color: #365d43; font-size: 12px; font-weight: 650; cursor: pointer; }
-.demo-launch:hover { border-color: #a7bea9; background: #eef4ef; }
-.demo-launch:focus-visible { outline: 2px solid #6c9975; outline-offset: 2px; }
 .demo-mode .share-button { display: none; }
 .auth-form { display: grid; gap: 15px; }
 .auth-form label { display: grid; gap: 7px; color: #4b5a4f; font-size: 11px; font-weight: 650; }
@@ -496,9 +494,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   .feature-guide h2, .feature-guide li strong { color: #e3ebe4; }
   .feature-guide li { color: #c5d0c6; }
   .feature-empty, .feature-help, .feature-footnote { color: #c1cec3; }
-  .profile-identity, .pending-invites, .create-household-form { border-color: #344137; }
+  .profile-identity, .profile-password-form, .pending-invites, .create-household-form { border-color: #344137; }
   .profile-identity span, .profile-form label, .profile-signout, .profile-form input, .auth-copy, .auth-switch { color: #c5d0c6; }
-  .profile-signout, .google-button, .demo-launch { border-color: #3a473d; background: #222d25; color: #d9e3da; }
+  .profile-signout, .google-button { border-color: #3a473d; background: #222d25; color: #d9e3da; }
   .auth-screen { background: radial-gradient(ellipse at top left, #26382b 0, transparent 42%), #111713; }
   .auth-form .forgot-link, .auth-switch button { color: #a3caaa; }
   .privacy-note { border-color: #344137; color: #a0ada2; }

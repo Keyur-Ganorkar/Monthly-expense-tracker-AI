@@ -95,6 +95,9 @@ export function ExpenseTracker() {
   const [profileName, setProfileName] = useState('')
   const [profileMessage, setProfileMessage] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
+  const [profilePassword, setProfilePassword] = useState('')
+  const [profilePasswordConfirm, setProfilePasswordConfirm] = useState('')
+  const [profilePasswordSaving, setProfilePasswordSaving] = useState(false)
   const monthPickerRef = useRef<HTMLDivElement>(null)
   const profileRef = useRef<HTMLDivElement>(null)
   const inviteProcessedRef = useRef(false)
@@ -124,6 +127,8 @@ export function ExpenseTracker() {
   useEffect(() => {
     const client = createClient()
     setSupabase(client)
+    const authStatus = new URLSearchParams(window.location.search).get('auth')
+    if (authStatus === 'error') setAuthMessage('Sign-in could not be completed. Please try again or use email and password.')
     let active = true
     client.auth.getSession().then(({ data }) => {
       if (active) { setUser(data.session?.user ?? null); setAuthReady(true) }
@@ -333,10 +338,11 @@ export function ExpenseTracker() {
         : await supabase.auth.signInWithPassword({ email, password })
       if (result.error) {
         const message = result.error.message.toLowerCase()
-        if (message.includes('invalid login')) setAuthMessage('Email or password is incorrect.')
-        else if (message.includes('email not confirmed')) setAuthMessage('Please confirm your email using the link we sent, then sign in.')
-        else if (message.includes('weak password')) setAuthMessage('Choose a stronger password and try again.')
-        else if (message.includes('rate limit') || message.includes('too many requests')) setAuthMessage('Too many attempts. Please wait a little and try again.')
+        const code = result.error.code?.toLowerCase() ?? ''
+        if (code === 'invalid_credentials' || message.includes('invalid login') || message.includes('invalid credentials')) setAuthMessage('Email or password is incorrect.')
+        else if (code === 'email_not_confirmed' || message.includes('email not confirmed')) setAuthMessage('Please confirm your email using the link we sent, then sign in.')
+        else if (code === 'weak_password' || message.includes('weak password')) setAuthMessage('Choose a stronger password and try again.')
+        else if (code.includes('rate_limit') || message.includes('rate limit') || message.includes('too many requests')) setAuthMessage('Too many attempts. Please wait a little and try again.')
         else setAuthMessage('We couldn’t complete sign-in. Please try again.')
       } else if (authMode === 'signup' && !result.data.session) {
         setAuthMessage('Check your inbox to confirm your email, then sign in.')
@@ -433,13 +439,41 @@ export function ExpenseTracker() {
     if (!displayName) { setProfileMessage('Enter a display name.'); return }
     setProfileSaving(true)
     setProfileMessage('')
-    const { data, error } = await supabase.auth.updateUser({ data: { display_name: displayName } })
-    if (error) setProfileMessage('Your profile could not be updated. Please try again.')
-    else {
-      if (data.user) setUser(data.user)
-      setProfileMessage('Profile updated.')
+    try {
+      const { data, error } = await supabase.auth.updateUser({ data: { display_name: displayName } })
+      if (error) setProfileMessage('Your profile could not be updated. Please try again.')
+      else {
+        if (data.user) setUser(data.user)
+        setProfileMessage('Profile updated.')
+      }
+    } catch {
+      setProfileMessage('Your profile could not be updated. Please try again.')
+    } finally {
+      setProfileSaving(false)
     }
-    setProfileSaving(false)
+  }
+
+  const saveProfilePassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase || !user) return
+    if (profilePassword.length < 8) { setProfileMessage('Use at least 8 characters for your new password.'); return }
+    if (profilePassword !== profilePasswordConfirm) { setProfileMessage('The new passwords do not match.'); return }
+    setProfilePasswordSaving(true)
+    setProfileMessage('')
+    try {
+      const { data, error } = await supabase.auth.updateUser({ password: profilePassword })
+      if (error) setProfileMessage(error.code === 'weak_password' ? 'Choose a stronger password and try again.' : 'Your password could not be updated. Please try again.')
+      else {
+        if (data.user) setUser(data.user)
+        setProfilePassword('')
+        setProfilePasswordConfirm('')
+        setProfileMessage('Password updated.')
+      }
+    } catch {
+      setProfileMessage('Your password could not be updated. Please try again.')
+    } finally {
+      setProfilePasswordSaving(false)
+    }
   }
 
   const editExpense = (expense: Expense) => {
@@ -616,7 +650,7 @@ export function ExpenseTracker() {
 
   if (!authReady || (user && !demoMode && !householdReady)) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><div className="loading-line" /><div className="loading-line short" /></div></main>
 
-  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode === 'signin' && <button className="demo-launch" type="button" onClick={() => setDemoMode(true)}>Explore the sample dashboard</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
+  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
 
   return <main className={demoMode ? 'tracker-shell demo-mode' : 'tracker-shell'}>
     <header className="topbar">
@@ -641,7 +675,9 @@ export function ExpenseTracker() {
           {profileOpen && <section className="profile-menu" id="profile-menu" aria-label="Profile settings">
             {demoMode ? <><p className="eyebrow">PREVIEW PROFILE</p><strong>Guest preview</strong><p className="profile-help">Demo changes stay in memory and are cleared when you leave.</p><button type="button" className="profile-signout" onClick={() => { setDemoMode(false); setProfileOpen(false) }}><LogOut size={15} /> Exit demo</button></> : <>
               <div className="profile-identity"><p className="eyebrow">ACCOUNT</p><span>{user?.email}</span></div>
-              <form className="profile-form" onSubmit={saveProfile}><label>Display name<input type="text" autoComplete="name" maxLength={60} required value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="Your name" /></label>{profileMessage && <p className={profileMessage === 'Profile updated.' ? 'profile-message success' : 'profile-message'} role="status">{profileMessage}</p>}<button type="submit" className="primary-button profile-save" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</button></form>
+              <form className="profile-form" onSubmit={saveProfile}><label>Display name<input type="text" autoComplete="name" maxLength={60} required value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="Your name" /></label><button type="submit" className="primary-button profile-save" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</button></form>
+              <form className="profile-form profile-password-form" onSubmit={saveProfilePassword}><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={profilePassword} onChange={event => setProfilePassword(event.target.value)} /></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} required value={profilePasswordConfirm} onChange={event => setProfilePasswordConfirm(event.target.value)} /></label><button type="submit" className="secondary-action profile-save" disabled={profilePasswordSaving}>{profilePasswordSaving ? 'Updating…' : 'Change password'}</button></form>
+              {profileMessage && <p className={profileMessage === 'Profile updated.' || profileMessage === 'Password updated.' ? 'profile-message success' : 'profile-message'} role="status">{profileMessage}</p>}
               <button type="button" className="profile-signout" onClick={() => { setProfileOpen(false); void supabase?.auth.signOut() }}><LogOut size={15} /> Sign out</button>
             </>}
           </section>}
