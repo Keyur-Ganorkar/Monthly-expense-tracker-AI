@@ -14,8 +14,8 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown,
-  CircleDollarSign, Copy, CreditCard, Edit2, Eye, EyeOff, ExternalLink, FileText, LogOut, Plus, ReceiptText,
-  Monitor, Moon, Search, Sparkles, Sun, Trash2, UserRound, Wallet, X,
+  CircleDollarSign, Copy, CreditCard, Edit2, Eye, EyeOff, ExternalLink, FileText, Info, LogOut, MessageSquare, Plus, ReceiptText,
+  Monitor, Moon, Search, Sparkles, Star, Sun, Trash2, UserRound, Wallet, X,
   House, List, ChartNoAxesCombined, SlidersHorizontal,
 } from 'lucide-react'
 
@@ -101,6 +101,11 @@ export function ExpenseTracker() {
   const [calendarYear, setCalendarYear] = useState(() => month.getFullYear())
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [profilePanel, setProfilePanel] = useState<'settings' | 'about' | 'feedback'>('settings')
+  const [feedbackRating, setFeedbackRating] = useState(0)
+  const [feedbackText, setFeedbackText] = useState('')
+  const [feedbackSaving, setFeedbackSaving] = useState(false)
+  const [feedbackMessage, setFeedbackMessage] = useState('')
   const [profileName, setProfileName] = useState('')
   const [profileMessage, setProfileMessage] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
@@ -541,6 +546,36 @@ export function ExpenseTracker() {
     }
   }
 
+  const submitFeedback = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase || !user || demoMode) {
+      setFeedbackMessage('Sign in to submit feedback.')
+      return
+    }
+    const message = feedbackText.trim()
+    if (feedbackRating < 1 || message.length < 3) {
+      setFeedbackMessage('Choose a rating and write at least 3 characters.')
+      return
+    }
+    setFeedbackSaving(true)
+    setFeedbackMessage('')
+    try {
+      const { error } = await supabase.from('app_feedback').insert({
+        user_id: user.id,
+        rating: feedbackRating,
+        message,
+      })
+      if (error) throw error
+      setFeedbackText('')
+      setFeedbackRating(0)
+      setFeedbackMessage('Thanks — your feedback was sent to the app team.')
+    } catch {
+      setFeedbackMessage('Feedback could not be sent. Please try again.')
+    } finally {
+      setFeedbackSaving(false)
+    }
+  }
+
   const editExpense = (expense: Expense) => {
     setEditingId(expense.id)
     setDraft({ expense_date: expense.expense_date, title: expense.title, amount: String(expense.amount), payment_mode: expense.payment_mode, category_id: expense.category_id ?? '' })
@@ -725,16 +760,37 @@ export function ExpenseTracker() {
   }
 
   const toggleFinancialAlerts = async (enabled: boolean) => {
-    if (!supabase || !user) return false
+    if (!supabase || !user) {
+      setNotice('Sign in to change browser alert preferences.')
+      return false
+    }
     try {
-      let browserPermission: NotificationPermission | undefined = typeof Notification === 'undefined' ? undefined : Notification.permission
-      if (enabled && browserPermission === 'default') browserPermission = await Notification.requestPermission()
+      if (enabled) {
+        if (typeof Notification === 'undefined') {
+          setNotice('This browser does not support notifications. In-app budget warnings remain available.')
+          return false
+        }
+        let browserPermission = Notification.permission
+        if (browserPermission === 'default') browserPermission = await Notification.requestPermission()
+        if (browserPermission !== 'granted') {
+          setNotice(browserPermission === 'denied'
+            ? 'Browser notifications are blocked. Allow them in your browser settings to enable alerts; in-app budget warnings remain available.'
+            : 'Browser notifications were not enabled. In-app budget warnings remain available.')
+          return false
+        }
+      }
       const { data, error } = await supabase.auth.updateUser({ data: { financial_alerts_enabled: enabled } })
-      if (error || !data.user) return false
+      if (error || !data.user) {
+        setNotice('Alert preferences could not be saved. Try again.')
+        return false
+      }
       setUser(data.user)
-      setNotice(enabled ? browserPermission === 'granted' ? 'Budget and bill browser alerts enabled' : 'In-app budget warnings stay on; browser alerts are unavailable or blocked.' : 'Budget and bill alerts turned off')
+      setNotice(enabled ? 'Private budget and bill browser alerts are on.' : 'Private budget and bill browser alerts are off.')
       return true
-    } catch { return false }
+    } catch {
+      setNotice('Alert preferences could not be saved. Try again.')
+      return false
+    }
   }
 
   const finishOnboarding = async () => {
@@ -777,7 +833,35 @@ export function ExpenseTracker() {
               <button type="button" className="theme-option" aria-label="System theme" title="System" aria-pressed={themeMode === 'system'} onClick={() => selectTheme('system')}><Monitor size={15} aria-hidden="true" /></button>
               <button type="button" className="theme-option" aria-label="Dark theme" title="Dark" aria-pressed={themeMode === 'dark'} onClick={() => selectTheme('dark')}><Moon size={15} aria-hidden="true" /></button>
             </div></div>
-            {demoMode ? <><p className="eyebrow">PREVIEW PROFILE</p><strong>Guest preview</strong><p className="profile-help">Demo changes stay in memory and are cleared when you leave.</p><button type="button" className="profile-signout" onClick={() => { setDemoMode(false); setProfileOpen(false) }}><LogOut size={15} /> Exit demo</button></> : <>
+            <nav className="profile-section-nav" aria-label="Profile sections">
+              <button type="button" aria-current={profilePanel === 'settings' ? 'page' : undefined} onClick={() => setProfilePanel('settings')}><UserRound size={14} /> Profile</button>
+              <button type="button" aria-current={profilePanel === 'about' ? 'page' : undefined} onClick={() => setProfilePanel('about')}><Info size={14} /> About</button>
+              <button type="button" aria-current={profilePanel === 'feedback' ? 'page' : undefined} onClick={() => setProfilePanel('feedback')}><MessageSquare size={14} /> Feedback</button>
+            </nav>
+            {profilePanel === 'about' ? <section className="profile-about" aria-labelledby="profile-about-title">
+              <p className="eyebrow">ABOUT THE APP</p>
+              <h2 id="profile-about-title">Monthly Expense Tracker</h2>
+              <p>Purpose: make everyday spending easier to understand, organize, and plan across months.</p>
+              <p>What makes it useful: track expenses without connecting a bank, share a household view, and keep budgets and recurring bills in one place.</p>
+              <p>Created with guidance from the project owner and built with Vercel v0.</p>
+              <p>App-specific rights belong to the project owner. Third-party software, names, and marks remain with their respective owners.</p>
+            </section> : profilePanel === 'feedback' ? <section className="profile-feedback" aria-labelledby="profile-feedback-title">
+              <p className="eyebrow">YOUR EXPERIENCE</p>
+              <h2 id="profile-feedback-title">How is the app working for you?</h2>
+              <p className="profile-help">Rate your experience and share a suggestion. Submissions are stored privately by account. The app-owner inbox is not configured yet, so the owner will not be able to see them until access is set up.</p>
+              <form className="profile-form" onSubmit={submitFeedback}>
+                <fieldset className="feedback-rating" disabled={demoMode || feedbackSaving}>
+                  <legend>Overall rating</legend>
+                  <div role="group" aria-label="Choose a rating from 1 to 5 stars">
+                    {[1, 2, 3, 4, 5].map(rating => <button key={rating} type="button" aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`} aria-pressed={feedbackRating === rating} onClick={() => setFeedbackRating(rating)}><Star size={20} fill={feedbackRating >= rating ? 'currentColor' : 'none'} aria-hidden="true" /></button>)}
+                  </div>
+                </fieldset>
+                <label>Suggestion or comments<textarea value={feedbackText} onChange={event => setFeedbackText(event.target.value)} maxLength={1000} minLength={3} required placeholder="What worked well? What could be better?" /></label>
+                {demoMode && <p className="profile-help">Sign in to send feedback; demo submissions are not saved.</p>}
+                <button type="submit" className="primary-button profile-save" disabled={demoMode || feedbackSaving || !feedbackRating}>{feedbackSaving ? 'Sending…' : 'Send feedback'}</button>
+                {feedbackMessage && <p className={feedbackMessage.startsWith('Thanks') ? 'profile-message success' : 'profile-message'} role="status">{feedbackMessage}</p>}
+              </form>
+            </section> : demoMode ? <><p className="eyebrow">PREVIEW PROFILE</p><strong>Guest preview</strong><p className="profile-help">Demo changes stay in memory and are cleared when you leave.</p><button type="button" className="profile-signout" onClick={() => { setDemoMode(false); setProfileOpen(false) }}><LogOut size={15} /> Exit demo</button></> : <>
               <div className="profile-identity"><p className="eyebrow">ACCOUNT</p><span>{user?.email}</span></div>
               <form className="profile-form" onSubmit={saveProfile}><label>Display name<input type="text" autoComplete="name" maxLength={60} required value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="Your name" /></label><button type="submit" className="primary-button profile-save" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</button></form>
               <form className="profile-form profile-password-form" onSubmit={saveProfilePassword}><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={profilePassword} onChange={event => setProfilePassword(event.target.value)} /></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} required value={profilePasswordConfirm} onChange={event => setProfilePasswordConfirm(event.target.value)} /></label><button type="submit" className="secondary-action profile-save" disabled={profilePasswordSaving}>{profilePasswordSaving ? 'Updating…' : 'Change password'}</button></form>

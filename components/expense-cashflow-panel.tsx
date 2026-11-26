@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownLeft, ArrowUpRight, CalendarClock, Check, Plus, Trash2 } from 'lucide-react'
+import { getBillNotification } from '@/lib/financial-alerts'
 import type { createClient } from '@/lib/supabase/client'
 import type { CategoryRecord, HouseholdRole } from '@/components/expense-feature-panels'
 
@@ -56,16 +57,13 @@ export function ExpenseCashflowPanel({ supabase, userId, householdId, role, cate
   useEffect(() => {
     if (!financialAlertsEnabled || demoMode || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
     const today = new Date()
-    const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
     for (const bill of sortedBills) {
-      if (!bill.active) continue
-      const [year, monthNumber, day] = bill.next_due.split('-').map(Number)
-      const daysUntilDue = Math.round((Date.UTC(year, monthNumber - 1, day) - todayUtc) / 86_400_000)
       const key = `${bill.id}:${bill.next_due}`
-      if (daysUntilDue >= 0 && daysUntilDue <= 3 && !notifiedBills.current.has(key)) {
-        notifiedBills.current.add(key)
-        new Notification('Upcoming bill', { body: 'A household bill is due soon. Open the tracker to review it.' })
-      }
+      if (notifiedBills.current.has(key)) continue
+      const notification = getBillNotification(bill, today)
+      if (!notification) continue
+      notifiedBills.current.add(key)
+      new Notification(notification.title, { body: notification.body })
     }
   }, [demoMode, financialAlertsEnabled, sortedBills])
 

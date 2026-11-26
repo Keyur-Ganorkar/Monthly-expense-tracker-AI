@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, Copy, Plus, Users, Wallet } from 'lucide-react'
+import { getBudgetNotification, isCurrentBudgetMonth } from '@/lib/financial-alerts'
 import type { createClient } from '@/lib/supabase/client'
 
 type SupabaseClient = ReturnType<typeof createClient>
@@ -63,7 +64,8 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
   const budgetStatus = useMemo(() => currentBudgets.map(budget => {
     const spent = monthExpenses.reduce((total, expense) => total + (budget.category_id ? expense.category_id === budget.category_id ? Number(expense.amount) : 0 : Number(expense.amount)), 0)
     const category = categories.find(item => item.id === budget.category_id)
-    return { ...budget, spent, label: category?.name ?? 'Overall budget', percent: Math.min(100, Math.round(spent / Number(budget.amount) * 100)) }
+    const limit = Number(budget.amount)
+    return { ...budget, spent, label: category?.name ?? 'Overall budget', percent: limit > 0 ? Math.min(100, Math.round(spent / limit * 100)) : 0, reached: limit > 0 && spent >= limit, exceeded: limit > 0 && spent > limit }
   }), [currentBudgets, monthExpenses, categories])
   const currentMonthKey = monthKey(new Date())
   const today = new Date()
@@ -74,13 +76,15 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
   const projectedMonthEnd = daysInMonth > 0 && monthKey(month) === currentMonthKey ? actualSpendToDate / Math.max(1, today.getDate()) * daysInMonth : 0
 
   useEffect(() => {
-    if (!financialAlertsEnabled || demoMode || monthKey(month) !== monthKey(new Date()) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    const today = new Date()
+    if (!financialAlertsEnabled || demoMode || !isCurrentBudgetMonth(month, today) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
     for (const budget of budgetStatus) {
       const key = `${monthKey(month)}:${budget.id}`
-      if (budget.percent >= 80 && !notifiedBudgets.current.has(key)) {
-        notifiedBudgets.current.add(key)
-        new Notification('Budget update', { body: 'A monthly spending limit is getting close. Open the tracker to review it.' })
-      }
+      if (notifiedBudgets.current.has(key)) continue
+      const notification = getBudgetNotification(budget)
+      if (!notification) continue
+      notifiedBudgets.current.add(key)
+      new Notification(notification.title, { body: notification.body })
     }
   }, [budgetStatus, demoMode, financialAlertsEnabled, month])
 
@@ -263,10 +267,10 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
     <details className="feature-panel" id="budget-panel">
       <summary><span className="feature-panel-icon"><Wallet size={16} /></span><span><strong>Monthly budgets</strong><small>{budgetStatus.length ? `${budgetStatus.length} active for ${month.toLocaleDateString('en-IN', { month: 'short' })}` : 'Set a limit and keep spending in view'}</small></span><span className="feature-chevron" aria-hidden="true">+</span></summary>
       <div className="feature-panel-content">
-        {budgetStatus.length ? <div className="budget-list">{budgetStatus.map(budget => <div className="budget-item" key={budget.id}><div className="budget-item-heading"><strong>{budget.label}</strong><span>{currency(budget.spent)} / {currency(Number(budget.amount))}</span>{!demoMode && canEdit(role) && <button type="button" className="text-action danger-action" onClick={() => void deleteBudget(budget)}>Remove</button>}</div><div className={`budget-track ${budget.percent >= 100 ? 'over-budget' : budget.percent >= 80 ? 'near-budget' : ''}`} role="progressbar" aria-label={`${budget.label} budget used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget.percent}><span style={{ width: `${budget.percent}%` }} /></div><small className={budget.percent >= 100 ? 'budget-alert' : budget.percent >= 80 ? 'budget-warning' : ''}>{budget.percent >= 100 ? 'Budget reached — review this month’s spending.' : budget.percent >= 80 ? 'You’re approaching this limit.' : `${budget.percent}% used this month`}</small></div>)}</div> : <p className="feature-empty">No budgets yet for {month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}.</p>}
+        {budgetStatus.length ? <div className="budget-list">{budgetStatus.map(budget => <div className="budget-item" key={budget.id}><div className="budget-item-heading"><strong>{budget.label}</strong><span>{currency(budget.spent)} / {currency(Number(budget.amount))}</span>{!demoMode && canEdit(role) && <button type="button" className="text-action danger-action" onClick={() => void deleteBudget(budget)}>Remove</button>}</div><div className={`budget-track ${budget.percent >= 100 ? 'over-budget' : budget.percent >= 80 ? 'near-budget' : ''}`} role="progressbar" aria-label={`${budget.label} budget used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget.percent}><span style={{ width: `${budget.percent}%` }} /></div><small className={budget.reached ? 'budget-alert' : budget.percent >= 80 ? 'budget-warning' : ''} role={budget.reached || budget.percent >= 80 ? 'status' : undefined}>{budget.exceeded ? `Over budget by ${currency(budget.spent - Number(budget.amount))}. Limit: ${currency(Number(budget.amount))}.` : budget.reached ? `Budget limit reached: ${currency(budget.spent)} of ${currency(Number(budget.amount))} spent.` : budget.percent >= 80 ? `${budget.percent}% used; ${currency(Number(budget.amount) - budget.spent)} remaining.` : `${budget.percent}% used this month`}</small></div>)}</div> : <p className="feature-empty">No budgets yet for {month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}.</p>}
         {!demoMode && canEdit(role) && <form className="feature-inline-form" onSubmit={saveBudget}><label>Budget for<select value={budgetCategory} onChange={event => setBudgetCategory(event.target.value)}><option value="">Overall month</option>{activeCategories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>Limit<input type="number" min="0.01" step="0.01" required value={budgetAmount} onChange={event => setBudgetAmount(event.target.value)} placeholder="₹ 0.00" /></label><button className="primary-button" disabled={busy}><Plus size={15} /> Save budget</button></form>}
         {overallBudget && monthKey(month) === currentMonthKey && <div className="budget-guidance"><div><span>Safe to spend</span><strong>{currency(Math.max(0, Number(overallBudget.amount) - actualSpendToDate))}</strong><small>About {currency(Math.max(0, Number(overallBudget.amount) - actualSpendToDate) / daysRemaining)} per day for {daysRemaining} days</small></div><div><span>Month-end estimate</span><strong>{currency(projectedMonthEnd)}</strong><small>{projectedMonthEnd > Number(overallBudget.amount) ? 'At this pace, spending may exceed your limit.' : 'Based on spending so far this month.'}</small></div></div>}
-        {!demoMode && <button type="button" className="alert-preference" aria-pressed={financialAlertsEnabled} onClick={async () => { const saved = await onFinancialAlertsToggle(!financialAlertsEnabled); if (!saved) onNotice('Alert preference could not be saved. In-app budget warnings remain available.') }}>{financialAlertsEnabled ? 'Turn off private browser alerts' : 'Enable private budget & bill alerts'}</button>}
+        {!demoMode && <button type="button" className="alert-preference" aria-pressed={financialAlertsEnabled} onClick={() => void onFinancialAlertsToggle(!financialAlertsEnabled)}>{financialAlertsEnabled ? 'Turn off private browser alerts' : 'Enable private budget & bill alerts'}</button>}
         {demoMode && <p className="feature-empty">Budgets and alerts are available when you sign in; demo changes aren’t saved.</p>}
       </div>
     </details>
