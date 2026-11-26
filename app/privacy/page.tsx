@@ -53,7 +53,7 @@ export default function PrivacyPage() {
       </header>
       <section className="privacy-launch-alert" role="note" aria-labelledby="privacy-launch-title">
         <ShieldAlert size={19} aria-hidden="true" />
-        <div><h2 id="privacy-launch-title">Operator details still needed before public launch</h2><p>The app owner has not provided a legal/business name, privacy contact, approved policy URL, applicable jurisdictions, or verified retention schedule. Those details cannot be safely invented. This page is a transparent product-data draft, not a substitute for legal review.</p></div>
+        <div><h2 id="privacy-launch-title">Operator details still needed before public launch</h2><p>The app owner has not provided a legal/business name, approved policy URL, applicable jurisdictions, or verified retention schedule. Those details cannot be safely invented. This page is a transparent product-data draft, not a substitute for legal review.</p></div>
       </section>
       <div className="privacy-sections">
         {sections.map(({ icon: Icon, title, body }) => <section className="privacy-card" key={title}>
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
         </section>)}
         <section className="privacy-card privacy-demo-card">
           <span className="privacy-card-icon"><FileText size={18} aria-hidden="true" /></span>
-          <div><h2>Your choices</h2><p>Export your reports from the tracker, choose whether to request AI summaries, and delete your account from account settings. To request access, correction, or help before a privacy email is published, use the contact details supplied by the operator when available.</p><Link href="/account/delete" className="privacy-action-link">Review account deletion</Link></div>
+          <div><h2>Your choices</h2><p>Export your reports from the tracker, choose whether to request AI summaries, and delete your account from account settings. For support or privacy requests, email <a href="mailto:moneysupportkeyur@gmail.com">moneysupportkeyur@gmail.com</a>.</p><Link href="/account/delete" className="privacy-action-link">Review account deletion</Link></div>
         </section>
       </div>
       <p className="privacy-footnote">Before enabling public signups, have the operator or qualified counsel complete the missing identity, contact, legal-basis, jurisdiction, retention, provider/transfer, and rights-request disclosures and replace this draft with the approved notice.</p>
