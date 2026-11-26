@@ -426,6 +426,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 }
 
 @media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; padding: 12px 0; }
+  .topbar-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .topbar-signout { min-width: 38px; padding: 0; }
+  .topbar-signout .signout-label { display: none; }
   .expense-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .date-field { grid-column: 1; grid-row: 1; }
   .amount-field { grid-column: 2; grid-row: 1; }

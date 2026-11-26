@@ -326,8 +326,21 @@ export function ExpenseTracker() {
     try {
       if (authMode === 'forgot') {
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl('/reset-password') })
-        setAuthMessage(error ? 'We couldn’t process that request right now. Please try again.' : 'If an account exists for this email, you’ll receive a password reset link.')
-        setAuthMessageSuccess(!error)
+        if (error) {
+          const code = error.code?.toLowerCase() ?? ''
+          const detail = error.message.toLowerCase()
+          if (code === 'email_address_not_authorized' || detail.includes('email_address_not_authorized')) {
+            setAuthMessage('This project’s default mailer can’t send to that address. Configure a custom SMTP provider in the Supabase Auth email settings to deliver reset links to other recipients.')
+          } else if (code.includes('rate_limit') || detail.includes('rate limit') || detail.includes('too many requests')) {
+            setAuthMessage('Too many reset email requests. Please wait a while before trying again.')
+          } else {
+            setAuthMessage('We couldn’t send a reset link. Check your email address and try again.')
+          }
+          setAuthMessageSuccess(false)
+        } else {
+          setAuthMessage('If an account exists for this email, you’ll receive a reset link. Check your spam folder too; the default mailer may restrict delivery to addresses in the project organization.')
+          setAuthMessageSuccess(true)
+        }
         return
       }
 
@@ -526,6 +539,17 @@ export function ExpenseTracker() {
     catch { setNotice('Unable to copy link. Copy the address bar URL instead.') }
   }
 
+  const signOut = async () => {
+    if (!supabase) return
+    setProfileOpen(false)
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) setNotice('You could not be signed out. Please try again.')
+    } catch {
+      setNotice('You could not be signed out. Please try again.')
+    }
+  }
+
   const downloadBill = async () => {
     const reportSlug = viewScope === 'month' ? monthKey(month) : viewScope === 'year' ? String(month.getFullYear()) : viewScope === 'all' ? 'all-time' : `${rangeStart}-to-${rangeEnd}`
     const filename = `expense-report-${reportSlug}`
@@ -670,6 +694,7 @@ export function ExpenseTracker() {
           </div>}
         </div>
         <button type="button" className="share-button" onClick={copyLink}><Copy size={15} /><span>Copy Share Link</span></button>
+        {!demoMode && <button type="button" className="share-button topbar-signout" onClick={() => void signOut()} aria-label="Sign out and return to sign in" title="Sign out"><LogOut size={15} /><span className="signout-label">Sign out</span></button>}
         <div className="profile-wrap" ref={profileRef}>
           <button type="button" className="profile-button" aria-label={profileOpen ? 'Close profile settings' : 'Open profile settings'} aria-expanded={profileOpen} aria-controls="profile-menu" onClick={() => setProfileOpen(open => !open)}><UserRound size={17} /></button>
           {profileOpen && <section className="profile-menu" id="profile-menu" aria-label="Profile settings">
@@ -678,7 +703,7 @@ export function ExpenseTracker() {
               <form className="profile-form" onSubmit={saveProfile}><label>Display name<input type="text" autoComplete="name" maxLength={60} required value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="Your name" /></label><button type="submit" className="primary-button profile-save" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</button></form>
               <form className="profile-form profile-password-form" onSubmit={saveProfilePassword}><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={profilePassword} onChange={event => setProfilePassword(event.target.value)} /></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} required value={profilePasswordConfirm} onChange={event => setProfilePasswordConfirm(event.target.value)} /></label><button type="submit" className="secondary-action profile-save" disabled={profilePasswordSaving}>{profilePasswordSaving ? 'Updating…' : 'Change password'}</button></form>
               {profileMessage && <p className={profileMessage === 'Profile updated.' || profileMessage === 'Password updated.' ? 'profile-message success' : 'profile-message'} role="status">{profileMessage}</p>}
-              <button type="button" className="profile-signout" onClick={() => { setProfileOpen(false); void supabase?.auth.signOut() }}><LogOut size={15} /> Sign out</button>
+              <button type="button" className="profile-signout" onClick={() => void signOut()}><LogOut size={15} /> Sign out</button>
             </>}
           </section>}
         </div>
