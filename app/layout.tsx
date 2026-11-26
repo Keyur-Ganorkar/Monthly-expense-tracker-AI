@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Monthly Expense Tracker | Budgets & Insights',
-  description: 'Track household expenses, set monthly budgets, manage recurring bills, and understand spending across every year.',
+  title: 'Monthly Expense Tracker | Household budgets & insights',
+  description: 'Track everyday spending, plan household budgets, import bank statements, and stay on top of recurring bills together.',
   generator: 'v0.app',
   icons: {
     icon: [

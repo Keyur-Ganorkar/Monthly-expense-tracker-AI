@@ -207,6 +207,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .auth-card .eyebrow { margin-bottom: 8px; }
 .auth-card h1 { margin: 0; color: #28372d; font-size: 27px; letter-spacing: -.8px; }
 .auth-copy { margin: 9px 0 24px; color: #7e8980; font-size: 13px; line-height: 1.6; }
+.auth-copy a { display: inline-block; margin-top: 6px; color: #39724e; font-size: 12px; font-weight: 650; text-decoration: none; }
+.auth-copy a:hover { text-decoration: underline; }
 .demo-mode .share-button { display: none; }
 .auth-form { display: grid; gap: 15px; }
 .auth-form label { display: grid; gap: 7px; color: #4b5a4f; font-size: 11px; font-weight: 650; }
@@ -229,6 +231,36 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .auth-divider { display: flex; align-items: center; gap: 12px; margin: 17px 0; color: #98a098; font-size: 10px; }
 .auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: #edf0ed; content: ''; }
 .privacy-note { margin: 25px 0 0; padding-top: 16px; border-top: 1px solid #eff1ee; color: #98a098; text-align: center; font-size: 10px; }
+.footer-links { display: flex; align-items: center; gap: 15px; }
+.footer-links > a { color: inherit; text-decoration: none; }
+.footer-links > a:hover { color: #39724e; text-decoration: underline; }
+.privacy-page { min-height: 100vh; padding: 40px 20px; background: #f6f7f4; color: #26342b; }
+.privacy-wrap { width: min(100%, 760px); margin: 0 auto; }
+.privacy-back { display: inline-flex; align-items: center; gap: 8px; color: #47634d; font-size: 13px; font-weight: 600; text-decoration: none; }
+.privacy-back:hover, .privacy-footer a:hover { text-decoration: underline; }
+.privacy-hero { max-width: 590px; margin: 44px 0 26px; }
+.privacy-brand { display: grid; width: 42px; height: 42px; place-items: center; margin-bottom: 22px; border-radius: 13px; background: #285b43; color: #fff; }
+.privacy-hero .eyebrow { margin: 0 0 7px; color: #6e8171; font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+.privacy-hero h1 { margin: 0; color: #26342b; font-size: clamp(30px, 6vw, 42px); letter-spacing: -.045em; line-height: 1.1; }
+.privacy-hero > p:last-child { margin: 13px 0 0; color: #68766b; font-size: 15px; line-height: 1.65; }
+.privacy-sections { display: grid; gap: 12px; }
+.privacy-card { display: flex; gap: 14px; padding: 20px; border: 1px solid #e2e9e2; border-radius: 14px; background: #fff; }
+.privacy-card-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 10px; background: #edf4ed; color: #39724e; }
+.privacy-card h2 { margin: 2px 0 6px; color: #2d3b31; font-size: 15px; }
+.privacy-card p { margin: 0; color: #68766b; font-size: 13px; line-height: 1.7; }
+.privacy-demo-card { border-color: #eadfca; background: #fffdf8; }
+.privacy-footnote { margin: 18px 2px 0; color: #7a827b; font-size: 11px; line-height: 1.65; }
+.privacy-footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 28px; padding-top: 16px; border-top: 1px solid #e2e8e2; color: #7a827b; font-size: 11px; }
+.privacy-footer a { color: #47634d; font-weight: 600; text-decoration: none; }
+@media (max-width: 480px) { .privacy-page { padding: 24px 16px; } .privacy-hero { margin-top: 34px; } .privacy-card { gap: 11px; padding: 16px; } .privacy-card p { font-size: 12px; } .footer-links { flex-wrap: wrap; justify-content: flex-end; gap: 6px 11px; } }
+[data-theme="dark"] .privacy-page { background: #111713; color: #e3ebe4; }
+[data-theme="dark"] .privacy-back, [data-theme="dark"] .privacy-footer a, [data-theme="dark"] .auth-copy a { color: #a3caaa; }
+[data-theme="dark"] .privacy-hero h1, [data-theme="dark"] .privacy-card h2 { color: #e3ebe4; }
+[data-theme="dark"] .privacy-hero > p:last-child, [data-theme="dark"] .privacy-card p, [data-theme="dark"] .privacy-footnote, [data-theme="dark"] .privacy-footer { color: #a0ada2; }
+[data-theme="dark"] .privacy-card { border-color: #344137; background: #1b241e; }
+[data-theme="dark"] .privacy-card-icon { background: #27352a; color: #a6c9ab; }
+[data-theme="dark"] .privacy-demo-card { border-color: #514936; background: #27251e; }
+[data-theme="dark"] .privacy-footer { border-color: #344137; }
 .auth-card .loading-line { height: 13px; margin-top: 17px; }
 .auth-card .loading-line.short { width: 70%; margin-top: 9px; }
 
