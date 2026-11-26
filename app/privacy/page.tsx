@@ -11,7 +11,7 @@ const sections = [
   {
     icon: ReceiptText,
     title: 'Information you add',
-    body: 'The app handles your sign-in email and optional display name, expense dates, titles and amounts, payment method, categories, budgets, income and bill schedules, household membership/activity, and receipt files you choose to attach. It does not connect to bank accounts. Statement files are read in your browser; only transactions you select are saved, not the original statement file.',
+    body: 'The app handles your sign-in email and optional display name, expense dates, titles and amounts, payment method, categories, budgets, income and bill schedules, household membership/activity, and receipt files you choose to attach. It does not connect to bank accounts. CSV statements are parsed in your browser. If you explicitly consent to AI extraction, selected plain-text or image statement contents and category names are sent to Google Gemini through Vercel AI Gateway; only transactions you select are saved by the app, not the original statement file.',
   },
   {
     icon: UsersRound,

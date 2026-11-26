@@ -12,12 +12,14 @@ type Props = { supabase: SupabaseClient | null; householdId: string | null; user
 const normalizeTitle = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const parseDate = (value: string) => {
   const clean = value.trim()
-  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean
-  const match = clean.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
-  if (!match) return ''
-  const [, day, month, year] = match
-  const date = new Date(Number(year), Number(month) - 1, Number(day))
-  if (date.getFullYear() !== Number(year) || date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) return ''
+  const iso = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const dayFirst = clean.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
+  if (!iso && !dayFirst) return ''
+  const year = Number(iso?.[1] ?? dayFirst?.[3])
+  const month = Number(iso?.[2] ?? dayFirst?.[2])
+  const day = Number(iso?.[3] ?? dayFirst?.[1])
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return ''
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 const parseCsv = (text: string) => {
@@ -45,9 +47,11 @@ const parseCsv = (text: string) => {
   return rows
 }
 const toAmount = (value: string) => {
-  const clean = value.replace(/[₹$€£,\s]/g, '').replace(/[()]/g, '')
+  const trimmed = value.trim()
+  if (/^\s*-|^\s*\(.*\)\s*$/.test(trimmed)) return null
+  const clean = trimmed.replace(/[₹$€£,\s]/g, '')
   const amount = Number(clean)
-  return Number.isFinite(amount) && amount !== 0 ? Math.round(Math.abs(amount) * 100) / 100 : null
+  return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : null
 }
 const canEdit = (role: HouseholdRole | null) => role === 'owner' || role === 'editor'
 
@@ -56,6 +60,7 @@ export function ExpenseImportPanel({ supabase, householdId, userId, role, catego
   const [fileName, setFileName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [aiConsent, setAiConsent] = useState(false)
   const includedCount = useMemo(() => rows.filter(row => row.include).length, [rows])
 
   const handleFile = async (file?: File) => {
@@ -67,8 +72,10 @@ export function ExpenseImportPanel({ supabase, householdId, userId, role, catego
     const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
     const isCsv = extension === 'csv'
     const isText = extension === 'txt' || file.type === 'text/plain'
-    if (file.size < 1 || file.size > 5 * 1024 * 1024) { setError('Choose a file smaller than 5 MB.'); return }
+    const maxFileSize = isCsv ? 5 * 1024 * 1024 : 3 * 1024 * 1024
+    if (file.size < 1 || file.size > maxFileSize) { setError(`Choose a ${isCsv ? 'CSV smaller than 5 MB' : 'text or image file smaller than 3 MB'}.`); return }
     if (!isCsv && !isText && !isImage) { setError('Choose a CSV, plain text, JPG, PNG, or WebP file.'); return }
+    if (!isCsv && !aiConsent) { setError('Review and accept the AI processing notice before analyzing text or images.'); return }
     setBusy(true)
     try {
       if (!isCsv) {
@@ -89,7 +96,7 @@ export function ExpenseImportPanel({ supabase, householdId, userId, role, catego
         const response = await fetch('/api/expense-import/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ householdId, kind: isImage ? 'image' : 'text', content, categories: categories.filter(category => !category.archived).map(category => ({ id: category.id, name: category.name })) }),
+          body: JSON.stringify({ householdId, kind: isImage ? 'image' : 'text', content, consent: aiConsent, categories: categories.filter(category => !category.archived).map(category => ({ id: category.id, name: category.name })) }),
         })
         const result = await response.json()
         if (!response.ok) throw new Error(result.error || 'This file could not be analyzed.')
@@ -172,8 +179,9 @@ export function ExpenseImportPanel({ supabase, householdId, userId, role, catego
   return <section className="import-panel" aria-labelledby="import-title">
     <div className="import-heading"><div><p className="eyebrow">BRING YOUR HISTORY</p><h2 id="import-title">Import &amp; reconcile</h2><p>Import transactions from CSV, text notes, or a clear photo. Review matches and possible duplicates before saving.</p></div><FileUp size={21} aria-hidden="true" /></div>
     {demoMode ? <p className="feature-footnote">CSV import is available in your signed-in household. The guest demo stays isolated.</p> : role === 'viewer' ? <p className="feature-footnote">Only household owners and editors can import transactions.</p> : <>
+      <label className="insight-consent"><input type="checkbox" checked={aiConsent} onChange={event => setAiConsent(event.target.checked)} disabled={busy} /><span>Before analysis, I agree to send the selected text or image and category names to Google Gemini through Vercel AI Gateway to extract transactions. CSV files are parsed locally. Only transactions I select are saved.</span></label>
       <label className="import-file-label"><Upload size={16} /><span>{fileName || (busy ? 'Analyzing file…' : 'Choose CSV, text, or image')}</span><input type="file" accept=".csv,.txt,text/csv,text/plain,image/jpeg,image/png,image/webp" onChange={event => void handleFile(event.target.files?.[0])} disabled={busy} /></label>
-      <p className="import-help">CSV stays local and supports up to 1,000 rows. Plain text and JPG, PNG, or WebP images are analyzed securely to extract up to 500 expenses; review every result before importing. For best results, use one transaction per line in this format: <strong>Date | Description | Amount | Category | Payment method</strong> (for example: 2026-11-25 | Groceries | 850.00 | Food | UPI). Keep dates, amounts, and image text clear. Text files up to 100,000 characters; all uploads up to 5 MB.</p>
+      <p className="import-help">CSV stays on this device and supports up to 1,000 rows. Text and JPG, PNG, or WebP images are sent to Google Gemini through Vercel AI Gateway only after you accept the notice above; the original file is not saved by the app. Review every extracted transaction before importing. For best results, use one transaction per line in this format: <strong>Date | Description | Amount | Category | Payment method</strong> (for example: 2026-11-25 | Groceries | 850.00 | Food | UPI). Text files support up to 100,000 characters; text/image files must be smaller than 3 MB.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {rows.length > 0 && <><div className="import-review-heading"><strong>{rows.length} valid rows · {rows.filter(row => row.duplicate).length} possible duplicates</strong><button type="button" className="secondary-action" onClick={() => setRows(current => current.map(row => ({ ...row, include: !row.include })))}>{rows.some(row => !row.include) ? 'Select all' : 'Clear selection'}</button></div><div className="import-preview" role="region" aria-label="Transactions to review"><div className="import-preview-header"><span>Import</span><span>Date &amp; description</span><span>Amount</span></div>{rows.map((row, index) => <label className={row.duplicate ? 'import-row is-duplicate' : 'import-row'} key={`${row.rowNumber}-${row.date}-${index}`}><input type="checkbox" checked={row.include} onChange={event => setRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, include: event.target.checked } : item))} /><span><strong>{row.title}</strong><small>{row.date}{row.duplicate === 'existing' ? ` · possible match: ${row.matchTitle}` : row.duplicate === 'file' ? ' · repeated in this file' : ''}</small></span><strong>{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(row.amount)}</strong></label>)}</div><button type="button" className="primary-button import-submit" onClick={() => void importRows()} disabled={busy || includedCount === 0}><Check size={15} /> Import {includedCount} {includedCount === 1 ? 'transaction' : 'transactions'}</button></>}
     </>}

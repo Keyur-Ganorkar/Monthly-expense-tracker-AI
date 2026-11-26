@@ -49,18 +49,40 @@ export async function POST(request: NextRequest) {
       .neq('user_id', user.id)
       .limit(1)
     if (error) return NextResponse.json({ error: 'Your household records could not be checked. No account data was changed.' }, { status: 503 })
-    if (!otherMembers?.length) personalHouseholdIds.push(household.id)
+    if (!otherMembers?.length) {
+      personalHouseholdIds.push(household.id)
+    } else {
+      const { data: editors, error: editorError } = await supabase
+        .from('household_memberships')
+        .select('user_id')
+        .eq('household_id', household.id)
+        .neq('user_id', user.id)
+        .eq('role', 'editor')
+        .limit(1)
+      if (editorError) return NextResponse.json({ error: 'Your household records could not be checked. No account data was changed.' }, { status: 503 })
+      if (!editors?.length) return NextResponse.json({ error: 'To keep this shared household available, promote another member to editor first. Then you can delete your account.' }, { status: 409 })
+    }
   }
 
-  let receiptPaths: string[] = []
-  if (personalHouseholdIds.length) {
+  for (let offset = 0; personalHouseholdIds.length; offset += 500) {
     const { data: receipts, error } = await supabase
       .from('expenses')
       .select('receipt_path')
       .in('household_id', personalHouseholdIds)
       .not('receipt_path', 'is', null)
+      .order('id', { ascending: true })
+      .range(offset, offset + 499)
     if (error) return NextResponse.json({ error: 'Your receipt records could not be checked. No account data was changed.' }, { status: 503 })
-    receiptPaths = (receipts ?? []).flatMap(receipt => receipt.receipt_path ? [receipt.receipt_path] : [])
+    const paths = (receipts ?? []).flatMap(receipt => receipt.receipt_path ? [receipt.receipt_path] : [])
+    let cleanupFailed = false
+    for (let index = 0; index < paths.length; index += 25) {
+      const results = await Promise.allSettled(paths.slice(index, index + 25).map(path => del(path)))
+      if (results.some(result => result.status === 'rejected')) { cleanupFailed = true; break }
+    }
+    if (cleanupFailed) {
+      return NextResponse.json({ error: 'Some private receipt files could not be removed. Your account remains active; retry deletion to finish. Previously cleaned-up files may no longer be available.' }, { status: 503 })
+    }
+    if (!receipts || receipts.length < 500) break
   }
 
   const { error: preparationError } = await admin.rpc('prepare_account_deletion', { p_user_id: user.id })
@@ -71,7 +93,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Your account could not be safely prepared for deletion. No account was removed; please try again.' }, { status: 503 })
   }
 
-  await Promise.all(receiptPaths.map(path => del(path).catch(() => undefined)))
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id)
   if (deleteError) {
     return NextResponse.json({ error: 'Your personal records have been prepared for removal, but account deletion did not finish. Sign in and retry, or contact the app operator.' }, { status: 503 })
