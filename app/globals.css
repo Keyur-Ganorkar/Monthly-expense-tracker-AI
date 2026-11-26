@@ -196,6 +196,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .download-button span { padding: 3px 5px; border-radius: 4px; background: #e5eee5; color: #5f7664; font-size: 8px; letter-spacing: .5px; }
 @media (max-width: 360px) { .export-controls { grid-template-columns: 1fr; } .download-button { min-height: 42px; } }
 .page-footer { display: flex; justify-content: space-between; padding: 0 2px 25px; color: #9aa29a; font-size: 10px; }
+.tracker-shell { padding-bottom: calc(94px + env(safe-area-inset-bottom)); }
+.bottom-tab-bar { position: fixed; z-index: 70; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); display: grid; width: min(calc(100vw - 24px), 460px); grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 7px; transform: translateX(-50%); border: 1px solid #e2e9e1; border-radius: 18px; background: color-mix(in srgb, var(--card) 94%, transparent); box-shadow: 0 8px 28px #1d34251c; backdrop-filter: blur(18px); }
+.bottom-tab { display: flex; min-width: 0; min-height: 51px; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: 12px; background: transparent; color: #77837a; font-size: 10px; font-weight: 600; transition: background .16s ease, color .16s ease; }
+.bottom-tab:hover { background: #f1f5f0; color: #285b43; }
+.bottom-tab[aria-current="page"] { background: #e8f1e8; color: #285b43; }
+.bottom-tab span { line-height: 1; }
+.tracker-shell[data-active-tab="home"] [data-dashboard-section]:not([data-dashboard-section="home"]), .tracker-shell[data-active-tab="activity"] [data-dashboard-section]:not([data-dashboard-section="activity"]), .tracker-shell[data-active-tab="insights"] [data-dashboard-section]:not([data-dashboard-section="insights"]), .tracker-shell[data-active-tab="manage"] [data-dashboard-section]:not([data-dashboard-section="manage"]) { display: none !important; }
 .page-footer > span:last-child { display: flex; align-items: center; gap: 6px; }
 .footer-dot { width: 6px; height: 6px; border-radius: 50%; background: #5eaa74; }
 .toast { position: fixed; right: 24px; bottom: 24px; z-index: 5; display: flex; align-items: center; gap: 9px; padding: 12px 16px; border: 1px solid #dce8dd; border-radius: 11px; background: #fff; color: #345b40; box-shadow: 0 8px 28px #2035261c; font-size: 12px; font-weight: 600; }
@@ -501,6 +508,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 :root[data-theme="dark"] { color-scheme: dark; --background: #111713; --foreground: #e3ebe4; --card: #1b241e; --primary: #89b393; --primary-foreground: #132018; --secondary: #26312a; --muted: #222c25; --muted-foreground: #a0ada2; --border: #344137; --ring: #89b393; --chart-1: #8ab991; }
 [data-theme="dark"] body { background: var(--background); color: var(--foreground); }
 [data-theme="dark"] .topbar { border-color: #303b33; }
+[data-theme="dark"] .bottom-tab-bar { border-color: #344137; background: color-mix(in srgb, #1b241e 94%, transparent); box-shadow: 0 8px 28px #00000045; }
+[data-theme="dark"] .bottom-tab { color: #a0ada2; }
+[data-theme="dark"] .bottom-tab:hover { background: #26312a; color: #e3ebe4; }
+[data-theme="dark"] .bottom-tab[aria-current="page"] { background: #2b4030; color: #b5d5bc; }
 [data-theme="dark"] .brand, [data-theme="dark"] .welcome-row h1, [data-theme="dark"] .section-heading h2, [data-theme="dark"] .list-heading h2, [data-theme="dark"] .summary-card h2, [data-theme="dark"] .trend-heading h2, [data-theme="dark"] .annual-summary-heading h2, [data-theme="dark"] .auth-card h1 { color: #e3ebe4; }
 [data-theme="dark"] .eyebrow { color: #b0bdb2; }
 [data-theme="dark"] .month-picker, [data-theme="dark"] .month-popover, [data-theme="dark"] .year-arrow, [data-theme="dark"] .share-button, [data-theme="dark"] .profile-button, [data-theme="dark"] .profile-menu, [data-theme="dark"] .form-card, [data-theme="dark"] .trend-card, [data-theme="dark"] .expense-list, [data-theme="dark"] .report-controls, [data-theme="dark"] .feature-panel, [data-theme="dark"] .annual-summary, [data-theme="dark"] .auth-card, [data-theme="dark"] .theme-switcher { border-color: #344137; background: #1b241e; }
