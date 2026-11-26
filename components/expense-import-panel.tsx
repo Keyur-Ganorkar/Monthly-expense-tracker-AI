@@ -1,0 +1,140 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { Check, FileUp, Upload } from 'lucide-react'
+import type { createClient } from '@/lib/supabase/client'
+import type { CategoryRecord, HouseholdRole } from '@/components/expense-feature-panels'
+
+type SupabaseClient = ReturnType<typeof createClient>
+type ImportRow = { rowNumber: number; date: string; title: string; amount: number; payment_mode: 'Cash' | 'Online'; category_id: string | null; duplicate: 'existing' | 'file' | null; matchTitle?: string; include: boolean }
+type Props = { supabase: SupabaseClient | null; householdId: string | null; userId: string | null; role: HouseholdRole | null; categories: CategoryRecord[]; expenses: { id: string; expense_date: string; title: string; amount: number }[]; demoMode: boolean; onReload: () => Promise<void>; onNotice: (message: string) => void }
+
+const normalizeTitle = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const parseDate = (value: string) => {
+  const clean = value.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean
+  const match = clean.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
+  if (!match) return ''
+  const [, day, month, year] = match
+  const date = new Date(Number(year), Number(month) - 1, Number(day))
+  if (date.getFullYear() !== Number(year) || date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) return ''
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+const parseCsv = (text: string) => {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  const source = text.replace(/^\uFEFF/, '')
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]
+    if (quoted && char === '"' && source[index + 1] === '"') { cell += '"'; index += 1 }
+    else if (char === '"') quoted = !quoted
+    else if (char === ',' && !quoted) { row.push(cell); cell = '' }
+    else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && source[index + 1] === '\n') index += 1
+      row.push(cell)
+      if (row.some(value => value.trim())) rows.push(row)
+      row = []
+      cell = ''
+    } else cell += char
+  }
+  if (quoted) throw new Error('The CSV contains an unfinished quoted field.')
+  row.push(cell)
+  if (row.some(value => value.trim())) rows.push(row)
+  return rows
+}
+const toAmount = (value: string) => {
+  const clean = value.replace(/[₹$€£,\s]/g, '').replace(/[()]/g, '')
+  const amount = Number(clean)
+  return Number.isFinite(amount) && amount !== 0 ? Math.round(Math.abs(amount) * 100) / 100 : null
+}
+const canEdit = (role: HouseholdRole | null) => role === 'owner' || role === 'editor'
+
+export function ExpenseImportPanel({ supabase, householdId, userId, role, categories, expenses, demoMode, onReload, onNotice }: Props) {
+  const [rows, setRows] = useState<ImportRow[]>([])
+  const [fileName, setFileName] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const includedCount = useMemo(() => rows.filter(row => row.include).length, [rows])
+
+  const handleFile = async (file?: File) => {
+    setRows([])
+    setError('')
+    setFileName('')
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) { setError('Choose a CSV file smaller than 5 MB.'); return }
+    if (!file.name.toLowerCase().endsWith('.csv')) { setError('Choose a .csv statement file.'); return }
+    setBusy(true)
+    try {
+      const rawRows = parseCsv(await file.text())
+      if (rawRows.length < 2) throw new Error('Add a header row and at least one transaction.')
+      if (rawRows.length > 1001) throw new Error('Import up to 1,000 transactions at a time.')
+      const headers = rawRows[0].map(value => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' '))
+      const findColumn = (names: string[]) => headers.findIndex(header => names.some(name => header === name || header.includes(name)))
+      const dateIndex = findColumn(['date', 'transaction date', 'posting date'])
+      const titleIndex = findColumn(['description', 'merchant', 'payee', 'narration', 'details', 'title'])
+      const debitIndex = findColumn(['debit', 'withdrawal', 'spent'])
+      const amountIndex = debitIndex >= 0 ? debitIndex : findColumn(['amount'])
+      const creditIndex = findColumn(['credit', 'deposit', 'money in'])
+      const directionIndex = findColumn(['transaction type', 'transaction direction', 'direction', 'dr cr'])
+      if (dateIndex < 0 || titleIndex < 0 || amountIndex < 0) throw new Error('CSV needs date, description, and amount columns. Try headers such as Date, Description, Amount.')
+      const modeIndex = findColumn(['payment mode', 'payment method', 'mode'])
+      const categoryIndex = findColumn(['category'])
+      const categoryByName = new Map(categories.map(category => [normalizeTitle(category.name), category.id]))
+      const transactionDates = [...new Set(rawRows.slice(1).map(cells => parseDate(cells[dateIndex] ?? '')).filter(Boolean))]
+      let existingExpenses = expenses
+      if (supabase && householdId && transactionDates.length) {
+        const { data, error: lookupError } = await supabase.from('expenses').select('id,expense_date,title,amount').eq('household_id', householdId).in('expense_date', transactionDates)
+        if (lookupError) throw new Error('Existing expenses could not be checked for duplicates. Please try again.')
+        existingExpenses = (data ?? []) as typeof expenses
+      }
+      const seenInFile = new Set<string>()
+      const parsed: ImportRow[] = []
+      for (const [offset, cells] of rawRows.slice(1).entries()) {
+        const date = parseDate(cells[dateIndex] ?? '')
+        const title = (cells[titleIndex] ?? '').trim().slice(0, 120)
+        const direction = (cells[directionIndex] ?? '').trim().toLowerCase()
+        const creditAmount = creditIndex >= 0 ? toAmount(cells[creditIndex] ?? '') : null
+        const amount = toAmount(cells[amountIndex] ?? '')
+        if (creditAmount !== null || /credit|deposit|refund|income|reversal/.test(direction) || !date || !title || amount === null) continue
+        const key = `${date}|${normalizeTitle(title)}|${amount.toFixed(2)}`
+        const duplicate = seenInFile.has(key) ? 'file' : null
+        seenInFile.add(key)
+        const existing = existingExpenses.find(item => item.expense_date === date && normalizeTitle(item.title) === normalizeTitle(title) && Number(item.amount).toFixed(2) === amount.toFixed(2))
+        parsed.push({ rowNumber: offset + 2, date, title, amount, payment_mode: (cells[modeIndex] ?? '').toLowerCase().includes('cash') ? 'Cash' : 'Online', category_id: categoryByName.get(normalizeTitle(cells[categoryIndex] ?? '')) ?? null, duplicate: duplicate ?? (existing ? 'existing' : null), matchTitle: existing?.title, include: !(duplicate || existing) })
+      }
+      if (!parsed.length) throw new Error('No valid transactions found. Dates must use YYYY-MM-DD or DD/MM/YYYY and amounts must be greater than zero.')
+      setRows(parsed)
+      setFileName(file.name)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'This file could not be read as a CSV.')
+    } finally { setBusy(false) }
+  }
+
+  const importRows = async () => {
+    if (!supabase || !householdId || !userId || !canEdit(role)) return
+    const selected = rows.filter(row => row.include)
+    if (!selected.length) { setError('Select at least one transaction to import.'); return }
+    setBusy(true)
+    const { data, error: insertError } = await supabase.from('expenses').upsert(selected.map(row => ({ expense_date: row.date, title: row.title, amount: row.amount, payment_mode: row.payment_mode, category_id: row.category_id, household_id: householdId, user_id: userId, import_fingerprint: `${row.date}|${normalizeTitle(row.title)}|${row.amount.toFixed(2)}` })), { onConflict: 'household_id,import_fingerprint', ignoreDuplicates: true }).select('id')
+    setBusy(false)
+    if (insertError) { setError('Some transactions could not be imported. No existing expenses were changed.'); return }
+    const importedCount = data?.length ?? 0
+    setRows([])
+    setFileName('')
+    setError('')
+    onNotice(importedCount ? `${importedCount} ${importedCount === 1 ? 'transaction imported' : 'transactions imported'}` : 'Those transactions were already imported')
+    await onReload()
+  }
+
+  return <section className="import-panel" aria-labelledby="import-title">
+    <div className="import-heading"><div><p className="eyebrow">BRING YOUR HISTORY</p><h2 id="import-title">Import &amp; reconcile</h2><p>Upload a bank or card CSV. Matching date, description, and amount are flagged before import.</p></div><FileUp size={21} aria-hidden="true" /></div>
+    {demoMode ? <p className="feature-footnote">CSV import is available in your signed-in household. The guest demo stays isolated.</p> : role === 'viewer' ? <p className="feature-footnote">Only household owners and editors can import transactions.</p> : <>
+      <label className="import-file-label"><Upload size={16} /><span>{fileName || (busy ? 'Reading file…' : 'Choose a CSV file')}</span><input type="file" accept=".csv,text/csv" onChange={event => void handleFile(event.target.files?.[0])} disabled={busy} /></label>
+      <p className="import-help">Required columns: date, description, amount. Supports signed debit amounts plus YYYY-MM-DD and DD/MM/YYYY dates. Credit/refund rows are skipped when identifiable. Up to 1,000 rows and 5 MB per import.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {rows.length > 0 && <><div className="import-review-heading"><strong>{rows.length} valid rows · {rows.filter(row => row.duplicate).length} possible duplicates</strong><button type="button" className="secondary-action" onClick={() => setRows(current => current.map(row => ({ ...row, include: !row.include })))}>{rows.some(row => !row.include) ? 'Select all' : 'Clear selection'}</button></div><div className="import-preview" role="region" aria-label="Transactions to review"><div className="import-preview-header"><span>Import</span><span>Date &amp; description</span><span>Amount</span></div>{rows.map((row, index) => <label className={row.duplicate ? 'import-row is-duplicate' : 'import-row'} key={`${row.rowNumber}-${row.date}-${index}`}><input type="checkbox" checked={row.include} onChange={event => setRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, include: event.target.checked } : item))} /><span><strong>{row.title}</strong><small>{row.date}{row.duplicate === 'existing' ? ` · possible match: ${row.matchTitle}` : row.duplicate === 'file' ? ' · repeated in this file' : ''}</small></span><strong>{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(row.amount)}</strong></label>)}</div><button type="button" className="primary-button import-submit" onClick={() => void importRows()} disabled={busy || includedCount === 0}><Check size={15} /> Import {includedCount} {includedCount === 1 ? 'transaction' : 'transactions'}</button></>}
+    </>}
+  </section>
+}

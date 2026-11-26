@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, Copy, Plus, Users, Wallet } from 'lucide-react'
 import type { createClient } from '@/lib/supabase/client'
 
@@ -27,6 +27,8 @@ type Props = {
   expenses: FeatureExpense[]
   month: Date
   demoMode: boolean
+  financialAlertsEnabled: boolean
+  onFinancialAlertsToggle: (enabled: boolean) => Promise<boolean>
   onReload: () => Promise<void>
   onNotice: (message: string) => void
   onSelectHousehold: (household: HouseholdRecord) => void
@@ -36,7 +38,7 @@ const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth()
 const currency = (amount: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount)
 const canEdit = (role: HouseholdRole | null) => role === 'owner' || role === 'editor'
 
-export function ExpenseFeaturePanels({ supabase, userId, household, role, categories, budgets, recurring, members, invites, expenses, month, demoMode, onReload, onNotice, onSelectHousehold }: Props) {
+export function ExpenseFeaturePanels({ supabase, userId, household, role, categories, budgets, recurring, members, invites, expenses, month, demoMode, financialAlertsEnabled, onFinancialAlertsToggle, onReload, onNotice, onSelectHousehold }: Props) {
   const [budgetAmount, setBudgetAmount] = useState('')
   const [budgetCategory, setBudgetCategory] = useState('')
   const [categoryName, setCategoryName] = useState('')
@@ -52,6 +54,7 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor')
   const [inviteUrl, setInviteUrl] = useState('')
   const [busy, setBusy] = useState(false)
+  const notifiedBudgets = useRef(new Set<string>())
 
   const activeCategories = useMemo(() => categories.filter(category => !category.archived), [categories])
   const monthExpenses = useMemo(() => expenses.filter(expense => expense.expense_date.slice(0, 7) === monthKey(month)), [expenses, month])
@@ -62,6 +65,24 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
     const category = categories.find(item => item.id === budget.category_id)
     return { ...budget, spent, label: category?.name ?? 'Overall budget', percent: Math.min(100, Math.round(spent / Number(budget.amount) * 100)) }
   }), [currentBudgets, monthExpenses, categories])
+  const currentMonthKey = monthKey(new Date())
+  const today = new Date()
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+  const overallBudget = budgetStatus.find(budget => !budget.category_id)
+  const actualSpendToDate = monthExpenses.filter(expense => expense.expense_date <= today.toLocaleDateString('en-CA')).reduce((total, expense) => total + Number(expense.amount), 0)
+  const daysRemaining = Math.max(1, daysInMonth - today.getDate())
+  const projectedMonthEnd = daysInMonth > 0 && monthKey(month) === currentMonthKey ? actualSpendToDate / Math.max(1, today.getDate()) * daysInMonth : 0
+
+  useEffect(() => {
+    if (!financialAlertsEnabled || demoMode || monthKey(month) !== monthKey(new Date()) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    for (const budget of budgetStatus) {
+      const key = `${monthKey(month)}:${budget.id}`
+      if (budget.percent >= 80 && !notifiedBudgets.current.has(key)) {
+        notifiedBudgets.current.add(key)
+        new Notification('Budget update', { body: 'A monthly spending limit is getting close. Open the tracker to review it.' })
+      }
+    }
+  }, [budgetStatus, demoMode, financialAlertsEnabled, month])
 
   const saveBudget = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -239,16 +260,18 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
         <li><strong>Shared household:</strong> Owners create an invite link in the panel below. Share it with household members and choose editor or view-only access.</li>
       </ul>
     </div>
-    <details className="feature-panel">
+    <details className="feature-panel" id="budget-panel">
       <summary><span className="feature-panel-icon"><Wallet size={16} /></span><span><strong>Monthly budgets</strong><small>{budgetStatus.length ? `${budgetStatus.length} active for ${month.toLocaleDateString('en-IN', { month: 'short' })}` : 'Set a limit and keep spending in view'}</small></span><span className="feature-chevron" aria-hidden="true">+</span></summary>
       <div className="feature-panel-content">
         {budgetStatus.length ? <div className="budget-list">{budgetStatus.map(budget => <div className="budget-item" key={budget.id}><div className="budget-item-heading"><strong>{budget.label}</strong><span>{currency(budget.spent)} / {currency(Number(budget.amount))}</span>{!demoMode && canEdit(role) && <button type="button" className="text-action danger-action" onClick={() => void deleteBudget(budget)}>Remove</button>}</div><div className={`budget-track ${budget.percent >= 100 ? 'over-budget' : budget.percent >= 80 ? 'near-budget' : ''}`} role="progressbar" aria-label={`${budget.label} budget used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget.percent}><span style={{ width: `${budget.percent}%` }} /></div><small className={budget.percent >= 100 ? 'budget-alert' : budget.percent >= 80 ? 'budget-warning' : ''}>{budget.percent >= 100 ? 'Budget reached — review this month’s spending.' : budget.percent >= 80 ? 'You’re approaching this limit.' : `${budget.percent}% used this month`}</small></div>)}</div> : <p className="feature-empty">No budgets yet for {month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}.</p>}
         {!demoMode && canEdit(role) && <form className="feature-inline-form" onSubmit={saveBudget}><label>Budget for<select value={budgetCategory} onChange={event => setBudgetCategory(event.target.value)}><option value="">Overall month</option>{activeCategories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>Limit<input type="number" min="0.01" step="0.01" required value={budgetAmount} onChange={event => setBudgetAmount(event.target.value)} placeholder="₹ 0.00" /></label><button className="primary-button" disabled={busy}><Plus size={15} /> Save budget</button></form>}
-        {demoMode && <p className="feature-empty">Budgets are available when you sign in; demo changes aren’t saved.</p>}
+        {overallBudget && monthKey(month) === currentMonthKey && <div className="budget-guidance"><div><span>Safe to spend</span><strong>{currency(Math.max(0, Number(overallBudget.amount) - actualSpendToDate))}</strong><small>About {currency(Math.max(0, Number(overallBudget.amount) - actualSpendToDate) / daysRemaining)} per day for {daysRemaining} days</small></div><div><span>Month-end estimate</span><strong>{currency(projectedMonthEnd)}</strong><small>{projectedMonthEnd > Number(overallBudget.amount) ? 'At this pace, spending may exceed your limit.' : 'Based on spending so far this month.'}</small></div></div>}
+        {!demoMode && <button type="button" className="alert-preference" aria-pressed={financialAlertsEnabled} onClick={async () => { const saved = await onFinancialAlertsToggle(!financialAlertsEnabled); if (!saved) onNotice('Alert preference could not be saved. In-app budget warnings remain available.') }}>{financialAlertsEnabled ? 'Turn off private browser alerts' : 'Enable private budget & bill alerts'}</button>}
+        {demoMode && <p className="feature-empty">Budgets and alerts are available when you sign in; demo changes aren’t saved.</p>}
       </div>
     </details>
 
-    <details className="feature-panel">
+    <details className="feature-panel" id="category-panel">
       <summary><span className="feature-panel-icon"><ArrowUpRight size={16} /></span><span><strong>Categories</strong><small>{activeCategories.length} available · add custom labels</small></span><span className="feature-chevron" aria-hidden="true">+</span></summary>
       <div className="feature-panel-content">
         <div className="category-chips">{categories.map(category => <span key={category.id} className={category.archived ? 'category-chip archived' : 'category-chip'}><i style={{ backgroundColor: category.color }} />{category.name}{!demoMode && canEdit(role) && <button type="button" onClick={() => void archiveCategory(category)} aria-label={`${category.archived ? 'Restore' : 'Archive'} ${category.name}`}>{category.archived ? 'Restore' : 'Archive'}</button>}</span>)}</div>
@@ -267,7 +290,7 @@ export function ExpenseFeaturePanels({ supabase, userId, household, role, catego
       </div>
     </details>
 
-    <details className="feature-panel household-panel">
+    <details className="feature-panel household-panel" id="household-panel">
       <summary><span className="feature-panel-icon"><Users size={16} /></span><span><strong>Shared household</strong><small>{household ? `${household.name} · ${role ?? 'member'}` : 'Share a budget with family or teammates'}</small></span><span className="feature-chevron" aria-hidden="true">+</span></summary>
       <div className="feature-panel-content">
         {household && <><p className="feature-help">Invite people as editors to manage expenses, or viewers to see reports without changing anything.</p><div className="member-list">{members.map(member => <div className="member-row" key={member.user_id}><span className="member-avatar" aria-hidden="true">{member.role === 'owner' ? 'O' : member.role === 'editor' ? 'E' : 'V'}</span><span className="member-identity"><strong>{member.user_id === userId ? 'You' : `Member ${member.user_id.slice(0, 8)}`}</strong><small>Joined {new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(member.created_at))}</small></span>{role === 'owner' && member.role !== 'owner' ? <><select aria-label={`Role for member ${member.user_id.slice(0, 8)}`} value={member.role} onChange={event => void updateMemberRole(member, event.target.value as 'editor' | 'viewer')}><option value="editor">Editor</option><option value="viewer">Viewer</option></select><button type="button" className="text-action danger-action" onClick={() => void removeMember(member)}>Remove</button></> : <span className="role-badge">{member.role}</span>}</div>)}</div></>}

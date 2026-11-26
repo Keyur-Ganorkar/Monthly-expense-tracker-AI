@@ -5,6 +5,9 @@ import { createClient } from '@/lib/supabase/client'
 import { ExpenseTrendChart } from '@/components/expense-trend-chart'
 import { ExpenseAnnualSummary } from '@/components/expense-annual-summary'
 import { ExpenseFeaturePanels, type BudgetRecord, type CategoryRecord, type HouseholdInviteRecord, type HouseholdMemberRecord, type HouseholdRecord, type HouseholdRole, type RecurringRecord } from '@/components/expense-feature-panels'
+import { ExpenseCashflowPanel, type BillScheduleRecord, type IncomeRecord } from '@/components/expense-cashflow-panel'
+import { ExpenseImportPanel } from '@/components/expense-import-panel'
+import { ExpenseActivityPanel, type ExpenseActivityRecord } from '@/components/expense-activity-panel'
 import type { User } from '@supabase/supabase-js'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -81,6 +84,7 @@ export function ExpenseTracker() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [demoMode, setDemoMode] = useState(false)
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false)
   const [authBusy, setAuthBusy] = useState(false)
   const [authMessage, setAuthMessage] = useState('')
   const [authMessageSuccess, setAuthMessageSuccess] = useState(false)
@@ -112,7 +116,11 @@ export function ExpenseTracker() {
   const [recurring, setRecurring] = useState<RecurringRecord[]>([])
   const [members, setMembers] = useState<HouseholdMemberRecord[]>([])
   const [invites, setInvites] = useState<HouseholdInviteRecord[]>([])
+  const [incomeRecords, setIncomeRecords] = useState<IncomeRecord[]>([])
+  const [billSchedules, setBillSchedules] = useState<BillScheduleRecord[]>([])
+  const [expenseActivity, setExpenseActivity] = useState<ExpenseActivityRecord[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
+  const [monthlyExpenses, setMonthlyExpenses] = useState<Expense[]>([])
   const [previousYearTotal, setPreviousYearTotal] = useState(0)
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
@@ -183,6 +191,11 @@ export function ExpenseTracker() {
 
   useEffect(() => {
     setProfileName(String(user?.user_metadata?.display_name ?? ''))
+    setOnboardingDismissed(Boolean(user?.user_metadata?.onboarding_complete))
+    const preferredMode = user?.user_metadata?.last_payment_mode
+    if ((preferredMode === 'Cash' || preferredMode === 'Online') && !draft.title && !draft.amount) {
+      setDraft(current => ({ ...current, payment_mode: preferredMode }))
+    }
   }, [user])
 
   useEffect(() => {
@@ -258,35 +271,41 @@ export function ExpenseTracker() {
 
   const loadWorkspaceFeatures = useCallback(async () => {
     if (demoMode || !supabase || !user || !householdId) {
-      setCategories(demoMode ? demoCategories : []); setBudgets([]); setRecurring([]); setMembers([]); setInvites([])
+      setCategories(demoMode ? demoCategories : []); setBudgets([]); setRecurring([]); setMembers([]); setInvites([]); setIncomeRecords([]); setBillSchedules([]); setExpenseActivity([])
       return
     }
-    const [categoryResult, budgetResult, recurringResult, memberResult, inviteResult] = await Promise.all([
+    const [categoryResult, budgetResult, recurringResult, memberResult, inviteResult, incomeResult, billResult, activityResult] = await Promise.all([
       supabase.from('expense_categories').select('id,household_id,name,color,archived').eq('household_id', householdId).order('name'),
       supabase.from('monthly_budgets').select('id,household_id,category_id,budget_month,amount').eq('household_id', householdId).order('budget_month', { ascending: false }),
       supabase.from('recurring_expenses').select('id,household_id,category_id,title,amount,payment_mode,frequency,next_due,active').eq('household_id', householdId).order('next_due'),
       supabase.from('household_memberships').select('household_id,user_id,role,created_at').eq('household_id', householdId).order('created_at'),
       supabase.from('household_invites').select('id,household_id,role,expires_at,created_at').eq('household_id', householdId).is('accepted_at', null).order('created_at', { ascending: false }),
+      supabase.from('household_income').select('id,household_id,created_by,income_date,title,amount,note,created_at').eq('household_id', householdId).order('income_date', { ascending: false }),
+      supabase.from('bill_schedules').select('id,household_id,created_by,category_id,title,amount,payment_mode,frequency,next_due,schedule_day,schedule_month,active,created_at').eq('household_id', householdId).order('next_due'),
+      supabase.from('household_expense_activity').select('id,actor_id,actor_name,expense_id,event_type,expense_title,amount,expense_date,created_at').eq('household_id', householdId).order('created_at', { ascending: false }).limit(12),
     ])
     setCategories((categoryResult.data ?? []) as CategoryRecord[])
     setBudgets((budgetResult.data ?? []) as BudgetRecord[])
     setRecurring((recurringResult.data ?? []) as RecurringRecord[])
     setMembers((memberResult.data ?? []) as HouseholdMemberRecord[])
     setInvites((inviteResult.data ?? []) as HouseholdInviteRecord[])
+    setIncomeRecords((incomeResult.data ?? []) as IncomeRecord[])
+    setBillSchedules((billResult.data ?? []) as BillScheduleRecord[])
+    setExpenseActivity((activityResult.data ?? []) as ExpenseActivityRecord[])
   }, [demoMode, householdId, supabase, user])
 
   useEffect(() => { void loadWorkspaceFeatures() }, [loadWorkspaceFeatures])
 
   const loadExpenses = useCallback(async () => {
-    if (demoMode) { setExpenses(sampleExpensesForMonth(month)); setLoading(false); return }
-    if (!householdReady || !supabase || !user || !householdId) { setExpenses([]); setLoading(!householdReady); return }
+    if (demoMode) { const sample = sampleExpensesForMonth(month); setExpenses(sample); setMonthlyExpenses(sample); setLoading(false); return }
+    if (!householdReady || !supabase || !user || !householdId) { setExpenses([]); setMonthlyExpenses([]); setLoading(!householdReady); return }
     setLoading(true)
     const year = month.getFullYear()
     const selectedMonth = monthKey(month)
     const monthEnd = new Date(year, month.getMonth() + 1, 0).getDate()
     const start = viewScope === 'month' ? `${selectedMonth}-01` : viewScope === 'year' ? `${year}-01-01` : viewScope === 'all' ? '0001-01-01' : rangeStart
     const end = viewScope === 'month' ? `${selectedMonth}-${String(monthEnd).padStart(2, '0')}` : viewScope === 'year' ? `${year}-12-31` : viewScope === 'all' ? '9999-12-31' : rangeEnd
-    if (start > end) { setFormError('Start date must be on or before the end date.'); setExpenses([]); setLoading(false); return }
+    if (start > end) { setFormError('Start date must be on or before the end date.'); setExpenses([]); setMonthlyExpenses([]); setLoading(false); return }
     const fetchPeriod = async (from: string, to: string) => {
       const results: Expense[] = []
       for (let offset = 0; ; offset += 500) {
@@ -298,11 +317,14 @@ export function ExpenseTracker() {
       return results
     }
     try {
-      const [periodExpenses, lastYearExpenses] = await Promise.all([
+      const selectedMonthEnd = new Date(year, month.getMonth() + 1, 0).getDate()
+      const [periodExpenses, lastYearExpenses, selectedMonthExpenses] = await Promise.all([
         fetchPeriod(start, end),
         viewScope === 'year' ? fetchPeriod(`${year - 1}-01-01`, `${year - 1}-12-31`) : Promise.resolve([] as Expense[]),
+        viewScope === 'month' ? Promise.resolve(null) : fetchPeriod(`${selectedMonth}-01`, `${selectedMonth}-${String(selectedMonthEnd).padStart(2, '0')}`),
       ])
       setExpenses(periodExpenses)
+      setMonthlyExpenses(selectedMonthExpenses ?? periodExpenses)
       setPreviousYearTotal(lastYearExpenses.reduce((total, expense) => total + Number(expense.amount), 0))
       setFormError('')
     } catch {
@@ -434,7 +456,7 @@ export function ExpenseTracker() {
         const updated = editingId ? current.map(expense => expense.id === editingId ? entry : expense) : [entry, ...current]
         return updated.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
       })
-      setDraft(freshDraftForMonth(month)); setReceiptFile(null); setEditingId(null)
+      setDraft({ ...freshDraftForMonth(month), payment_mode: draft.payment_mode }); setReceiptFile(null); setEditingId(null)
       setNotice(editingId ? 'Expense updated in this demo' : 'Expense added to this demo')
       setSaving(false)
       return
@@ -451,6 +473,8 @@ export function ExpenseTracker() {
       return
     }
 
+    const { data: preferenceData } = await supabase.auth.updateUser({ data: { last_payment_mode: draft.payment_mode } })
+    if (preferenceData.user) setUser(preferenceData.user)
     let receiptMessage = ''
     if (receiptFile) {
       const formData = new FormData()
@@ -464,9 +488,9 @@ export function ExpenseTracker() {
         }
       } catch { receiptMessage = 'The expense was saved, but its receipt could not be uploaded.' }
     }
-    setDraft(freshDraftForMonth(month)); setReceiptFile(null); setEditingId(null)
+    setDraft({ ...freshDraftForMonth(month), payment_mode: draft.payment_mode }); setReceiptFile(null); setEditingId(null)
     setNotice(receiptMessage || (editingId ? 'Expense updated' : 'Expense added'))
-    await loadExpenses()
+    await Promise.all([loadExpenses(), loadWorkspaceFeatures()])
     setSaving(false)
   }
 
@@ -526,7 +550,7 @@ export function ExpenseTracker() {
     const response = await fetch('/api/receipts', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expenseId }) })
     if (!response.ok) { setFormError('This receipt could not be removed. Please try again.'); return }
     setNotice('Receipt removed')
-    await loadExpenses()
+    await Promise.all([loadExpenses(), loadWorkspaceFeatures()])
   }
 
   const deleteExpense = async (expense: Expense) => {
@@ -543,7 +567,7 @@ export function ExpenseTracker() {
     }
     const { error } = await supabase.from('expenses').delete().eq('id', expense.id).eq('household_id', householdId)
     if (error) setFormError('This expense could not be deleted. Please try again.')
-    else { setNotice('Expense deleted'); await loadExpenses() }
+    else { setNotice('Expense deleted'); await Promise.all([loadExpenses(), loadWorkspaceFeatures()]) }
   }
 
   const selectMonth = (date: Date) => {
@@ -697,9 +721,31 @@ export function ExpenseTracker() {
     doc.save(`${filename}.pdf`)
   }
 
+  const toggleFinancialAlerts = async (enabled: boolean) => {
+    if (!supabase || !user) return false
+    try {
+      let browserPermission: NotificationPermission | undefined = typeof Notification === 'undefined' ? undefined : Notification.permission
+      if (enabled && browserPermission === 'default') browserPermission = await Notification.requestPermission()
+      const { data, error } = await supabase.auth.updateUser({ data: { financial_alerts_enabled: enabled } })
+      if (error || !data.user) return false
+      setUser(data.user)
+      setNotice(enabled ? browserPermission === 'granted' ? 'Budget and bill browser alerts enabled' : 'In-app budget warnings stay on; browser alerts are unavailable or blocked.' : 'Budget and bill alerts turned off')
+      return true
+    } catch { return false }
+  }
+
+  const finishOnboarding = async () => {
+    if (demoMode) { setOnboardingDismissed(true); return }
+    if (!supabase || !user) return
+    const { data, error } = await supabase.auth.updateUser({ data: { onboarding_complete: true } })
+    if (error || !data.user) { setNotice('Setup checklist could not be saved.'); return }
+    setUser(data.user)
+    setOnboardingDismissed(true)
+  }
+
   if (!authReady || (user && !demoMode && !householdReady)) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><div className="loading-line" /><div className="loading-line short" /></div></main>
 
-  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : 'Sign in to keep your monthly spending organized and private.'}</p>{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
+  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><ReceiptText size={21} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : 'Sign in to keep your monthly spending organized and private.'}</p>{!hasPendingInvite && authMode !== 'forgot' && <button type="button" className="demo-entry-button" onClick={() => { setDemoMode(true); setOnboardingDismissed(false) }}>Explore the interactive demo</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Your expenses are private to your account.</p></div></main>
 
   return <main className={demoMode ? 'tracker-shell demo-mode' : 'tracker-shell'}>
     <header className="topbar">
@@ -742,14 +788,20 @@ export function ExpenseTracker() {
 
     <section className="welcome-row" id="top"><div><p className="eyebrow">{demoMode ? 'INTERACTIVE SAMPLE' : 'YOUR MONTHLY OVERVIEW'}</p><h1>Good spending starts with <span>clarity.</span></h1><p className="welcome-subtitle">{demoMode ? 'Try adding and editing expenses. Demo changes are not saved.' : 'Every little expense, thoughtfully accounted for.'}</p></div><div className="month-chip"><CalendarDays size={15} />{monthLabel(month)}</div></section>
 
+    {!onboardingDismissed && (demoMode || user) && <section className="onboarding-guide" aria-labelledby="onboarding-title"><div className="onboarding-heading"><div><p className="eyebrow">GETTING STARTED</p><h2 id="onboarding-title">Make it yours, one step at a time.</h2></div><button type="button" className="text-action" onClick={() => void finishOnboarding()}>Done for now</button></div><ol><li className={expenses.length ? 'complete' : ''}><span>{expenses.length ? '✓' : '1'}</span><a href="#expense-entry">Add your first expense</a></li><li className={budgets.some(item => item.budget_month.slice(0, 7) === monthKey(month)) ? 'complete' : ''}><span>{budgets.some(item => item.budget_month.slice(0, 7) === monthKey(month)) ? '✓' : '2'}</span><a href="#budget-panel" onClick={() => document.getElementById('budget-panel')?.setAttribute('open', '')}>Set a monthly budget</a></li><li className={members.length > 1 ? 'complete' : ''}><span>{members.length > 1 ? '✓' : '3'}</span><a href="#household-panel" onClick={() => document.getElementById('household-panel')?.setAttribute('open', '')}>Invite someone you share expenses with</a></li></ol><p>Start small; you can add the rest whenever you&apos;re ready.</p></section>}
+
     {!demoMode && <section className="workspace-bar" aria-label="Current household"><label>Workspace<select value={householdId ?? ''} onChange={event => setHouseholdId(event.target.value)} aria-label="Select household">{households.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><span className="role-badge">{currentRole ?? 'Loading'}</span></section>}
 
     <section className="report-controls" aria-label="Expense search and date filters"><div className="report-period-row"><label>Period<select value={viewScope} onChange={event => { const next = event.target.value as ViewScope; setViewScope(next); if (next === 'custom' && rangeStart > rangeEnd) { setRangeStart(defaultRangeStart(month)); setRangeEnd(defaultRangeEnd(month)) } }}><option value="month">Selected month</option><option value="year">Full year</option><option value="all">All time</option><option value="custom">Custom dates</option></select></label>{viewScope === 'year' && <label>Year<select value={month.getFullYear()} onChange={event => selectMonth(new Date(Number(event.target.value), month.getMonth(), 1))}>{Array.from({ length: today.getFullYear() - 1899 }, (_, index) => today.getFullYear() - index).map(year => <option key={year} value={year}>{year}</option>)}</select></label>}{viewScope === 'custom' && <><label>From<input type="date" value={rangeStart} onChange={event => setRangeStart(event.target.value)} /></label><label>To<input type="date" value={rangeEnd} onChange={event => setRangeEnd(event.target.value)} /></label></>}</div><div className="activity-filter-row"><label className="search-filter"><Search size={15} aria-hidden="true" /><span className="sr-only">Search expenses</span><input type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} placeholder="Search expenses" /></label><label><span className="sr-only">Filter by category</span><select value={filterCategory} onChange={event => setFilterCategory(event.target.value)}><option value="">All categories</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label><span className="sr-only">Filter by payment method</span><select value={filterPayment} onChange={event => setFilterPayment(event.target.value)}><option value="">All payment types</option><option value="Cash">Cash</option><option value="Online">Online</option></select></label></div><p className="filter-result-count" role="status">Showing {visibleExpenses.length} of {expenses.length} expenses · {reportLabel}</p></section>
 
-    {currentRole === 'viewer' && !demoMode && <p className="viewer-notice" role="note">You have view-only access to this household.</p>}{(demoMode || currentRole !== 'viewer') && <section className="form-card"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'A quick note keeps your budget on track'}</p></div></div>{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setReceiptFile(null); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field category-field">Category<select value={draft.category_id} onChange={e => setDraft({ ...draft, category_id: e.target.value })}><option value="">Uncategorized</option>{categories.filter(category => !category.archived).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><label className="field receipt-field">Receipt<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={saving || demoMode} onChange={event => setReceiptFile(event.target.files?.[0] ?? null)} /><small>JPG, PNG, WebP, or PDF · up to 10 MB</small></label>{receiptFile && <div className="receipt-selected"><FileText size={15} /><span>{receiptFile.name}</span><button type="button" onClick={() => setReceiptFile(null)} aria-label="Remove selected receipt"><X size={14} /></button></div>}{editingId && !demoMode && expenses.find(item => item.id === editingId)?.receipt_path && <div className="receipt-existing"><a href={`/api/receipts?expenseId=${encodeURIComponent(editingId)}`} target="_blank" rel="noreferrer"><ExternalLink size={14} /> View saved receipt</a><button type="button" className="text-action danger-action" onClick={() => void removeReceipt(editingId)}>Remove receipt</button></div>}<button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>}
+    {currentRole === 'viewer' && !demoMode && <p className="viewer-notice" role="note">You have view-only access to this household.</p>}{(demoMode || currentRole !== 'viewer') && <section className="form-card" id="expense-entry"><div className="section-heading"><div><span className="section-icon"><Plus size={17} /></span><div><h2>{editingId ? 'Edit expense' : 'Add an expense'}</h2><p>{editingId ? 'Make your changes below' : 'Add the amount and a short note; your last payment method is remembered.'}</p></div></div>{!editingId && <button type="button" className="quick-capture-button" onClick={() => document.getElementById('expense-title')?.focus()}>Quick add</button>}{editingId && <button className="cancel-edit" onClick={() => { setEditingId(null); setDraft(freshDraft()); setReceiptFile(null); setFormError('') }}><X size={15} /> Cancel</button>}</div><form className="expense-form" onSubmit={saveExpense}><label className="field date-field">Date<input type="date" required value={draft.expense_date} onChange={e => setDraft({ ...draft, expense_date: e.target.value })} /></label><label className="field title-field">What was it for?<input id="expense-title" type="text" required maxLength={120} placeholder="e.g., Groceries, Fuel, Electricity Bill" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label className="field category-field">Category<select value={draft.category_id} onChange={e => setDraft({ ...draft, category_id: e.target.value })}><option value="">Uncategorized</option>{categories.filter(category => !category.archived).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label className="field amount-field">Amount<input type="number" min="0.01" step="0.01" required placeholder="0.00" value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} /><span className="currency-prefix">₹</span></label><fieldset className="field mode-field"><legend>Paid with</legend><div className="mode-toggle"><button type="button" aria-pressed={draft.payment_mode === 'Cash'} className={draft.payment_mode === 'Cash' ? 'mode-option active cash-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Cash' })}><Wallet size={15} />Cash</button><button type="button" aria-pressed={draft.payment_mode === 'Online'} className={draft.payment_mode === 'Online' ? 'mode-option active online-active' : 'mode-option'} onClick={() => setDraft({ ...draft, payment_mode: 'Online' })}><CreditCard size={15} />Online</button></div></fieldset><label className="field receipt-field">Receipt photo or PDF<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" disabled={saving || demoMode} onChange={event => setReceiptFile(event.target.files?.[0] ?? null)} /><small>Take a photo on mobile or choose a file · up to 10 MB</small></label>{receiptFile && <div className="receipt-selected"><FileText size={15} /><span>{receiptFile.name}</span><button type="button" onClick={() => setReceiptFile(null)} aria-label="Remove selected receipt"><X size={14} /></button></div>}{editingId && !demoMode && expenses.find(item => item.id === editingId)?.receipt_path && <div className="receipt-existing"><a href={`/api/receipts?expenseId=${encodeURIComponent(editingId)}`} target="_blank" rel="noreferrer"><ExternalLink size={14} /> View saved receipt</a><button type="button" className="text-action danger-action" onClick={() => void removeReceipt(editingId)}>Remove receipt</button></div>}<button className="primary-button submit-button" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Check size={16} /> Update Expense</> : <><Plus size={17} /> Add Expense</>}</button></form>{formError && <p className="form-error" role="alert">{formError}</p>}</section>}
 
     <ExpenseTrendChart expenses={chartExpenses} month={month} />
-    {(demoMode || (household && currentRole)) && <ExpenseFeaturePanels supabase={supabase} userId={user?.id ?? null} household={household} role={demoMode ? null : currentRole} categories={categories} budgets={budgets} recurring={recurring} members={members} invites={invites} expenses={expenses} month={month} demoMode={demoMode} onReload={async () => { await Promise.all([loadExpenses(), loadWorkspaceFeatures()]) }} onNotice={setNotice} onSelectHousehold={createdHousehold => { setHouseholds(current => [...current.filter(item => item.id !== createdHousehold.id), createdHousehold]); setHouseholdRoles(current => ({ ...current, [createdHousehold.id]: 'owner' })); setHouseholdId(createdHousehold.id) }} />}
+    {(demoMode || (household && currentRole)) && <ExpenseFeaturePanels supabase={supabase} userId={user?.id ?? null} household={household} role={demoMode ? null : currentRole} categories={categories} budgets={budgets} recurring={recurring} members={members} invites={invites} expenses={monthlyExpenses} month={month} demoMode={demoMode} financialAlertsEnabled={Boolean(user?.user_metadata?.financial_alerts_enabled)} onFinancialAlertsToggle={toggleFinancialAlerts} onReload={async () => { await Promise.all([loadExpenses(), loadWorkspaceFeatures()]) }} onNotice={setNotice} onSelectHousehold={createdHousehold => { setHouseholds(current => [...current.filter(item => item.id !== createdHousehold.id), createdHousehold]); setHouseholdRoles(current => ({ ...current, [createdHousehold.id]: 'owner' })); setHouseholdId(createdHousehold.id) }} />}
+    {(demoMode || (household && currentRole)) && <ExpenseCashflowPanel supabase={supabase} userId={user?.id ?? null} householdId={household?.id ?? null} role={demoMode ? null : currentRole} categories={categories} incomes={incomeRecords} bills={billSchedules} expenses={monthlyExpenses} month={month} demoMode={demoMode} financialAlertsEnabled={Boolean(user?.user_metadata?.financial_alerts_enabled)} onReload={async () => { await Promise.all([loadExpenses(), loadWorkspaceFeatures()]) }} onNotice={setNotice} />}
+    {(demoMode || (household && currentRole)) && <ExpenseImportPanel supabase={supabase} householdId={household?.id ?? null} userId={user?.id ?? null} role={demoMode ? null : currentRole} categories={categories} expenses={expenses.map(expense => ({ id: expense.id, expense_date: expense.expense_date, title: expense.title, amount: expense.amount }))} demoMode={demoMode} onReload={async () => { await Promise.all([loadExpenses(), loadWorkspaceFeatures()]) }} onNotice={setNotice} />}
+    {(demoMode || (household && currentRole)) && <ExpenseActivityPanel events={expenseActivity} userId={user?.id ?? null} />}
+
     {viewScope === 'year' && <ExpenseAnnualSummary year={month.getFullYear()} expenses={expenses} categories={categories} previousYearTotal={previousYearTotal} />}
 
     <section className="list-section"><div className="list-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Expenses <span className="count-pill">{visibleExpenses.length}</span></h2></div><p className="sort-note"><ArrowDownToLine size={14} /> Newest first</p></div><div className="expense-list">{loading ? <div className="skeleton-list" aria-label="Loading expenses"><div /><div /><div /></div> : visibleExpenses.length === 0 ? <div className="empty-state"><span className="empty-icon"><Sparkles size={22} /></span><h3>{expenses.length === 0 ? 'A fresh month, a clean slate' : 'No matching expenses'}</h3><p>{expenses.length === 0 ? 'No expenses here yet. Add your first one above and your monthly picture will start to take shape.' : 'Try a different search term or remove one of the filters.'}</p></div> : visibleExpenses.map(expense => <article className="expense-row" key={expense.id}><div className="date-tile"><span>{new Intl.DateTimeFormat('en-IN', { day: '2-digit' }).format(new Date(`${expense.expense_date}T00:00:00`))}</span><small>{new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(new Date(`${expense.expense_date}T00:00:00`))}</small></div><div className="expense-description"><h3>{expense.title}</h3><div className="expense-meta"><span>{dayLabel(expense.expense_date)}</span>{expense.category_id && categoryNames.get(expense.category_id) && <span className="expense-category-label">{categoryNames.get(expense.category_id)}</span>}<span className={`payment-badge ${expense.payment_mode === 'Cash' ? 'cash-badge' : 'online-badge'}`}><span />{expense.payment_mode}</span></div></div><strong className="expense-amount">{rupees(Number(expense.amount))}</strong><div className="row-actions">{expense.receipt_path && <a className="icon-button receipt-link" href={`/api/receipts?expenseId=${encodeURIComponent(expense.id)}`} target="_blank" rel="noreferrer" aria-label={`Open receipt for ${expense.title}`}><FileText size={15} /></a>}{(demoMode || currentRole !== 'viewer') && <><button className="icon-button" onClick={() => editExpense(expense)} aria-label={`Edit ${expense.title}`}><Edit2 size={16} /></button><button className="icon-button delete-button" onClick={() => void deleteExpense(expense)} aria-label={`Delete ${expense.title}`}><Trash2 size={16} /></button></>}</div></article>)}</div></section>
