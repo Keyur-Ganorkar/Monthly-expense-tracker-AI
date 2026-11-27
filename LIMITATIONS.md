@@ -2,6 +2,8 @@
 
 This file records limitations confirmed in the current application code. Provider quotas can change and depend on the plans attached to the deployed project; check the Supabase and Vercel billing pages before quoting exact production capacity. Reviewed: November 26, 2026.
 
+> **Release note:** The current product release is ready to use, and a new version with additional features is coming soon. The limits below describe the current version; this document will be revised when upcoming changes are confirmed.
+
 ## Capacity at a glance
 
 | Area | Current application limit | What to tell users |
