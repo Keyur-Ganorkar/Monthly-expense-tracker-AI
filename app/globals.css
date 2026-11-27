@@ -255,11 +255,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .auth-form .forgot-link { justify-self: end; margin-top: -8px; padding: 0; border: 0; background: transparent; color: #34714b; font-size: 11px; font-weight: 650; }
 .auth-form .forgot-link:hover, .auth-switch button:hover { color: #235a3d; text-decoration: underline; }
 .auth-success { margin: 0; color: #2e694a; font-size: 12px; }
-.google-button { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 11px; border: 1px solid #dfe5df; border-radius: 9px; background: #fff; color: #344137; font-size: 12px; font-weight: 650; transition: background .18s ease, border-color .18s ease; }
-.google-button:hover:not(:disabled) { border-color: #c5d0c6; background: #f9fbf9; }
-.google-button:disabled { cursor: wait; opacity: .65; }
-.auth-divider { display: flex; align-items: center; gap: 12px; margin: 17px 0; color: #98a098; font-size: 10px; }
-.auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: #edf0ed; content: ''; }
 .privacy-note { margin: 25px 0 0; padding-top: 16px; border-top: 1px solid #eff1ee; color: #98a098; text-align: center; font-size: 10px; }
 .footer-links { display: flex; align-items: center; gap: 15px; }
 .footer-links > a { color: inherit; text-decoration: none; }
@@ -587,7 +582,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 [data-theme="dark"] .feature-empty, [data-theme="dark"] .feature-help, [data-theme="dark"] .feature-footnote { color: #c1cec3; }
 [data-theme="dark"] .profile-identity, [data-theme="dark"] .profile-password-form, [data-theme="dark"] .pending-invites, [data-theme="dark"] .create-household-form { border-color: #344137; }
 [data-theme="dark"] .profile-identity span, [data-theme="dark"] .profile-form label, [data-theme="dark"] .profile-signout, [data-theme="dark"] .profile-form input, [data-theme="dark"] .auth-copy, [data-theme="dark"] .auth-switch { color: #c5d0c6; }
-[data-theme="dark"] .profile-signout, [data-theme="dark"] .google-button { border-color: #3a473d; background: #222d25; color: #d9e3da; }
+[data-theme="dark"] .profile-signout { border-color: #3a473d; background: #222d25; color: #d9e3da; }
 [data-theme="dark"] .profile-section-nav { border-color: #344137; }
 [data-theme="dark"] .profile-section-nav button { background: #222d25; color: #c5d0c6; }
 [data-theme="dark"] .profile-section-nav button[aria-current="page"] { border-color: #446e4e; background: #293d2e; color: #b9d9bf; }

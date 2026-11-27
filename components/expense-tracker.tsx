@@ -423,28 +423,6 @@ export function ExpenseTracker() {
     }
   }
 
-  const signInWithGoogle = async () => {
-    if (!supabase) return
-    setAuthBusy(true)
-    setAuthMessage('')
-    setAuthMessageSuccess(false)
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: authRedirectUrl(new URLSearchParams(window.location.search).get('invite') ? `/?invite=${encodeURIComponent(new URLSearchParams(window.location.search).get('invite')!)}` : '/') },
-      })
-      if (error) {
-        setAuthMessage(error.message.toLowerCase().includes('provider is not enabled')
-          ? 'Google sign-in is not enabled for this project yet. Use email and password, or finish Google OAuth setup.'
-          : 'Google sign-in could not start. Please try email and password instead.')
-      }
-    } catch {
-      setAuthMessage('Google sign-in could not start. Please check your connection and try email and password instead.')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
   const saveExpense = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setFormError('')
@@ -805,7 +783,7 @@ export function ExpenseTracker() {
 
   if (!authReady || (user && !demoMode && !householdReady)) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><SharedLedgerMark size={26} /></div><div className="loading-line" /><div className="loading-line short" /></div></main>
 
-  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><SharedLedgerMark size={26} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : <>A clear, shared view of everyday spending—without connecting your bank account. <a href="/privacy">Data &amp; privacy</a></>}</p>{!hasPendingInvite && authMode !== 'forgot' && <button type="button" className="demo-entry-button" onClick={() => { setDemoMode(true); setOnboardingDismissed(false) }}>Explore the interactive demo</button>}{authMode !== 'forgot' && <><button className="google-button" type="button" onClick={() => void signInWithGoogle()} disabled={authBusy}><img src="https://thesvg.org/icons/google/default.svg" width="20" height="20" alt="" aria-hidden="true" />Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Household data is available to members according to their role.</p></div></main>
+  if (!user && !demoMode) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark"><SharedLedgerMark size={26} /></div><p className="eyebrow">YOUR MONEY, IN FOCUS</p><h1>Monthly Expense Tracker</h1><p className="auth-copy">{authMode === 'forgot' ? 'Enter your email and we’ll send a secure link to reset your password.' : hasPendingInvite ? 'Sign in or create an account to join the household that invited you.' : <>A clear, shared view of everyday spending—without connecting your bank account. <a href="/privacy">Data &amp; privacy</a></>}</p>{!hasPendingInvite && authMode !== 'forgot' && <button type="button" className="demo-entry-button" onClick={() => { setDemoMode(true); setOnboardingDismissed(false) }}>Explore the interactive demo</button>}<form className="auth-form" onSubmit={authenticate}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>{authMode !== 'forgot' && <label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /><button type="button" className="password-visibility" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button></span></label>}{authMode === 'signin' && <button type="button" className="forgot-link" onClick={() => { setAuthMode('forgot'); setAuthMessage('') }}>Forgot password?</button>}{authMessage && <p className={authMessageSuccess ? 'auth-success' : 'form-error'} role={authMessageSuccess ? 'status' : 'alert'}>{authMessage}</p>}<button className="primary-button full-button" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'forgot' ? 'Send reset link' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{authMode === 'forgot' ? <button type="button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>Back to sign in</button> : <>{authMode === 'signin' ? 'New to the tracker?' : 'Already have an account?'} <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>{authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></>}</p><p className="privacy-note">Household data is available to members according to their role.</p></div></main>
 
   return <main className={demoMode ? 'tracker-shell demo-mode' : 'tracker-shell'} data-active-tab={activeTab}>
     <header className="topbar">
