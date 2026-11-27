@@ -2,7 +2,7 @@
 
 A private, household-aware expense tracker designed to make everyday spending easier to record, understand, and plan. The product brings expense entry, budgets, recurring costs, shared household workflows, reports, and optional AI-assisted insights into one responsive interface.
 
-> **Project status:** Working product prototype with a broad set of implemented workflows. Production readiness still depends on configuring the connected services, applying the database migrations, and validating the deployment in its target environment.
+> **Release status:** The current Monthly Expense Tracker release is ready to use, with expense tracking, household planning, sharing, reporting, and optional AI-assisted workflows. A new version with additional features is coming soon; confirmed release details will be announced as they are finalized. For self-hosted or new deployments, complete the service setup, database migrations, and release checks below.
 
 ## Why this product exists
 
@@ -140,7 +140,7 @@ The repository provides a TypeScript check:
 pnpm typecheck
 ```
 
-For a release, also verify the main flows against a configured Supabase/Blob environment: sign-in, household permissions, expense create/edit/delete, receipt access, import review and duplicate handling, report exports, recurring expenses, and optional AI consent/limits. Test narrow and wide layouts and validate database policies in the target environment. A local typecheck by itself does not certify a production deployment.
+For each production deployment, verify the main flows against a configured Supabase/Blob environment: sign-in, household permissions, expense create/edit/delete, receipt access, import review and duplicate handling, report exports, recurring expenses, and optional AI consent/limits. Test narrow and wide layouts and validate database policies in the target environment. A local typecheck by itself does not certify a production deployment.
 
 ## Privacy and responsible use
 
@@ -150,11 +150,11 @@ For a release, also verify the main flows against a configured Supabase/Blob env
 - Do not commit environment files, credentials, real statements, receipt images, or personal financial data.
 - This product is for personal organization and awareness; it does not provide financial, tax, or investment advice.
 
-## What it has achieved—and what it could enable
+## Current release and what's next
 
-**Today:** The project brings manual tracking, household collaboration, planning tools, reporting, receipt handling, statement-assisted entry, and optional AI summaries into one product experience. Its main achievement is turning a simple expense log into a household financial-awareness workflow.
+**Current release:** The product is ready to use, bringing expense tracking, household collaboration, budgets, recurring costs, reporting, receipt handling, statement-assisted entry, and optional AI summaries into one experience.
 
-**Next opportunities:** A production release could add deeper usability research, accessibility and device testing, automated end-to-end coverage, onboarding improvements, richer import formats, configurable currencies, and user-requested planning insights. These are potential next steps, not claims about completed functionality.
+**Coming soon:** A new version with additional features and refinements is in preparation. Specific features and release timing will be announced once confirmed; this documentation will be updated as those plans are finalized.
 
 ## Contributing
 
