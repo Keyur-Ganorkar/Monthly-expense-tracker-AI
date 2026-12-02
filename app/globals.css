@@ -188,8 +188,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .loader-mark { display: inline-grid; width: 68px; height: 68px; place-items: center; border-radius: 20px; background: #285b43; color: #fff; }
 .list-loader { display: grid; place-items: center; padding: 32px 16px; color: #54805d; }
 [data-theme="dark"] .loader-screen { background: radial-gradient(ellipse at top left, #26382b 0, transparent 42%), #111713; }
-.loading-line { height: 52px; border-radius: 9px; background: linear-gradient(90deg, #f1f3f0 25%, #e9ede8 50%, #f1f3f0 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
-@keyframes shimmer { to { background-position: -200% 0; } }
 .summary-card { margin: 25px 0 28px; padding: 23px; border: 1px solid #e5ebe4; border-radius: 16px; background: #edf3ed; }
 .summary-top { display: flex; justify-content: space-between; }
 .summary-top .eyebrow { margin-bottom: 6px; }
@@ -288,8 +286,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 [data-theme="dark"] .privacy-card-icon { background: #27352a; color: #a6c9ab; }
 [data-theme="dark"] .privacy-demo-card { border-color: #514936; background: #27251e; }
 [data-theme="dark"] .privacy-footer { border-color: #344137; }
-.auth-card .loading-line { height: 13px; margin-top: 17px; }
-.auth-card .loading-line.short { width: 70%; margin-top: 9px; }
 
 @media (max-width: 900px) {
   .expense-form { grid-template-columns: 1fr 1.8fr 1fr; }
