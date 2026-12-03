@@ -334,7 +334,7 @@ export function ExpenseTracker() {
     const fetchPeriod = async (from: string, to: string) => {
       const results: Expense[] = []
       for (let offset = 0; ; offset += 500) {
-        const { data, error } = await supabase.from('expenses').select('id,created_at,expense_date,title,amount,payment_mode,user_id,household_id,category_id,recurring_schedule_id,recurring_occurrence_date,receipt_path,receipt_file_name,receipt_content_type,receipt_size').eq('household_id', householdId).gte('expense_date', from).lte('expense_date', to).order('expense_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 499)
+        const { data, error } = await supabase.from('expenses').select('id,created_at,expense_date,title,amount,payment_mode,user_id,household_id,category_id,recurring_schedule_id,recurring_occurrence_date,receipt_path,receipt_file_name,receipt_content_type,receipt_size').eq('household_id', householdId).gte('expense_date', from).lte('expense_date', to).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 499)
         if (error) throw error
         results.push(...((data ?? []) as Expense[]))
         if (!data || data.length < 500) break
@@ -456,8 +456,8 @@ export function ExpenseTracker() {
         receipt_path: null, receipt_file_name: null, receipt_content_type: null, receipt_size: null,
       }
       setExpenses(current => {
-        const updated = editingId ? current.map(expense => expense.id === editingId ? entry : expense) : [entry, ...current]
-        return updated.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
+        const updated = editingId ? current.map(expense => expense.id === editingId ? { ...entry, created_at: expense.created_at } : expense) : [entry, ...current]
+        return updated.sort((a, b) => b.created_at.localeCompare(a.created_at))
       })
       setDraft({ ...freshDraftForMonth(month), payment_mode: draft.payment_mode }); setReceiptFile(null); setEditingId(null)
       setNotice(editingId ? 'Expense updated in this demo' : 'Expense added to this demo')
