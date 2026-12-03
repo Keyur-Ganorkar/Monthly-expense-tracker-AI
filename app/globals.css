@@ -165,7 +165,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .count-pill { display: inline-grid; min-width: 22px; height: 22px; place-items: center; padding: 0 6px; border-radius: 20px; background: #e8eee8; color: #52705a; font-size: 11px; letter-spacing: 0; }
 .sort-note { display: flex; align-items: center; gap: 6px; margin: 0 1px 2px; color: #879087; font-size: 11px; }
 .expense-list { overflow: hidden; border: 1px solid #e7ebe5; border-radius: 14px; background: #fff; }
-.expense-list.is-expanded { max-height: 70vh; overflow-y: auto; }
+.expense-list.is-expanded { max-height: 70vh; overflow-y: scroll; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #89ab90 transparent; }
 .expand-list-button { display: block; width: 100%; margin-top: 12px; padding: 11px 16px; border: 1px solid #e7ebe5; border-radius: 12px; background: #fff; color: #48604e; font-size: 12px; font-weight: 650; cursor: pointer; }
 .expand-list-button:hover { background: #f2f5f0; }
 .expand-list-button:focus-visible { outline: 2px solid #89ab90; outline-offset: 2px; }
