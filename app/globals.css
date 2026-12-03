@@ -165,6 +165,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .count-pill { display: inline-grid; min-width: 22px; height: 22px; place-items: center; padding: 0 6px; border-radius: 20px; background: #e8eee8; color: #52705a; font-size: 11px; letter-spacing: 0; }
 .sort-note { display: flex; align-items: center; gap: 6px; margin: 0 1px 2px; color: #879087; font-size: 11px; }
 .expense-list { overflow: hidden; border: 1px solid #e7ebe5; border-radius: 14px; background: #fff; }
+.expense-list.is-expanded { max-height: 70vh; overflow-y: auto; }
+.expand-list-button { display: block; width: 100%; margin-top: 12px; padding: 11px 16px; border: 1px solid #e7ebe5; border-radius: 12px; background: #fff; color: #48604e; font-size: 12px; font-weight: 650; cursor: pointer; }
+.expand-list-button:hover { background: #f2f5f0; }
+.expand-list-button:focus-visible { outline: 2px solid #89ab90; outline-offset: 2px; }
 .expense-row { display: flex; min-height: 77px; align-items: center; gap: 14px; padding: 11px 16px; border-bottom: 1px solid #eff1ed; }
 .expense-row:last-child { border-bottom: 0; }
 .date-tile { display: flex; width: 43px; height: 48px; flex: 0 0 43px; flex-direction: column; align-items: center; justify-content: center; border-radius: 10px; background: #f2f5f0; color: #48604e; }
@@ -561,6 +565,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 [data-theme="dark"] .payment-badge.cash-badge { background: #243b2a; color: #9bd0a5; }
 [data-theme="dark"] .payment-badge.online-badge { background: #253645; color: #9bc0e6; }
 [data-theme="dark"] .expense-category-label { background: #27352a; color: #b9c9ba; }
+  [data-theme="dark"] .expand-list-button { border-color: #344137; background: #1b251e; color: #c5d0c6; }
+  [data-theme="dark"] .expand-list-button:hover { background: #26312a; }
 [data-theme="dark"] .category-chip { border-color: #3a473d; }
 [data-theme="dark"] .annual-comparison { background: #26342a; }
 [data-theme="dark"] .annual-comparison span strong { color: #e3ebe4; }
